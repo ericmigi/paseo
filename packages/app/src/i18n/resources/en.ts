@@ -3044,6 +3044,8 @@ export const en = {
         jumpToTab: "Jump to tab",
         previousWorkspace: "Previous workspace",
         nextWorkspace: "Next workspace",
+        nextRecentAgent: "Next recent agent",
+        previousRecentAgent: "Previous recent agent",
         previousTab: "Previous tab",
         nextTab: "Next tab",
         splitPaneRight: "Split pane right",

@@ -172,6 +172,20 @@ describe("keyboard-shortcuts", () => {
       action: "shortcuts.dialog.toggle",
     },
     {
+      name: "matches recent agent walk on mac desktop via Ctrl+Tab",
+      event: { key: "Tab", code: "Tab", ctrlKey: true },
+      context: { isMac: true, usesDesktopBindings: true },
+      action: "agent.navigate.recent",
+      payload: { delta: 1 },
+    },
+    {
+      name: "matches recent agent walk back on non-mac desktop via Ctrl+Shift+Tab",
+      event: { key: "Tab", code: "Tab", ctrlKey: true, shiftKey: true },
+      context: { isMac: false, usesDesktopBindings: true },
+      action: "agent.navigate.recent",
+      payload: { delta: -1 },
+    },
+    {
       name: "matches workspace index jump on web via Alt+digit",
       event: { key: "2", code: "Digit2", altKey: true },
       context: { usesDesktopBindings: false },
@@ -442,6 +456,21 @@ describe("keyboard-shortcuts", () => {
       });
     },
   );
+
+  it("leaves Ctrl+Tab to the browser on web and in the browser pane, and holding it does not repeat", () => {
+    expectNoShortcutResolution({
+      event: { key: "Tab", code: "Tab", ctrlKey: true },
+      context: { usesDesktopBindings: false },
+    });
+    expectNoShortcutResolution({
+      event: { key: "Tab", code: "Tab", ctrlKey: true, repeat: true },
+      context: { usesDesktopBindings: true },
+    });
+    expectNoShortcutResolution({
+      event: { key: "Tab", code: "Tab", ctrlKey: true },
+      context: { usesDesktopBindings: true, focusScope: "browser" },
+    });
+  });
 
   describe("undo archive workspace", () => {
     it.each([

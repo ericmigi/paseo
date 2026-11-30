@@ -2939,6 +2939,8 @@ export const ja: TranslationResources = {
         jumpToTab: "タブにジャンプ",
         previousWorkspace: "前のワークスペース",
         nextWorkspace: "次のワークスペース",
+        nextRecentAgent: "次の最近のエージェント",
+        previousRecentAgent: "前の最近のエージェント",
         previousTab: "前のタブ",
         nextTab: "次のタブ",
         splitPaneRight: "右にペインを分割",

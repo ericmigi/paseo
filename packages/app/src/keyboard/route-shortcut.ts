@@ -27,6 +27,7 @@ export type ShortcutAction =
   | { kind: "dispatch"; action: KeyboardActionDefinition }
   | { kind: "navigate-workspace"; serverId: string; workspaceId: string }
   | { kind: "navigate-last-workspace" }
+  | { kind: "navigate-recent-agent"; delta: 1 | -1 }
   | { kind: "router-replace"; route: string }
   | { kind: "router-back" }
   | { kind: "router-push"; route: string }
@@ -208,6 +209,9 @@ export function routeKeyboardShortcut(
       return routeMessageInputAction(input.payload);
     case "agent.new":
       return { kind: "open-project-picker" };
+    case "agent.navigate.recent":
+      if (!hasPayloadKey(input.payload, "delta")) return NONE;
+      return { kind: "navigate-recent-agent", delta: input.payload.delta };
     case "settings.toggle":
       return routeSettingsToggle(ctx);
     case "command-center.toggle":

@@ -9,6 +9,8 @@ import { hasActiveOverlay } from "./internal/overlay-dispatch";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { usePathname, useRouter } from "expo-router";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
+import { getFocusedAgent, subscribeFocusedAgent } from "@/plugins/focused-agent";
+import { recentAgents } from "./recent-agents-instance";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
 import { useKeyboardActionDispatcher } from "@/keyboard/keyboard-action-dispatcher-context";
 import {
@@ -128,6 +130,8 @@ export function useKeyboardShortcuts({
         };
         navigateToWorkspace({ serverId: action.serverId, workspaceId: action.workspaceId });
         return true;
+      case "navigate-recent-agent":
+        return recentAgents.step(action.delta, getFocusedAgent());
       case "navigate-last-workspace":
         if (navigateToLastWorkspace()) {
           return true;
@@ -251,12 +255,18 @@ export function useKeyboardShortcuts({
   );
 
   const handleKeyDown = useStableEvent((input: KeyboardSourceInput) => {
+    const controlWasHeld = heldModifiers.isDown("Control");
     heldModifiers.handleKeyDown(input.event);
+    if (recentAgents.keyDown(input.event, controlWasHeld)) {
+      input.event.preventDefault();
+      return true;
+    }
     return pipeline.keyDown(input);
   });
 
   const handleKeyUp = useStableEvent((event: KeyboardInputEvent) => {
     heldModifiers.handleKeyUp(event);
+    recentAgents.keyUp(event, heldModifiers.isDown("Control"));
     const key = event.key ?? "";
     if (key === badgeModifierKey) {
       setBadgeModifierDown(false);
@@ -265,11 +275,16 @@ export function useKeyboardShortcuts({
 
   const handleBlur = useStableEvent(() => {
     heldModifiers.reset();
+    recentAgents.cancel();
     resetModifiers();
   });
 
   useEffect(() => {
     if (!enabled) return;
+    recentAgents.focused(getFocusedAgent());
+    const unsubscribeFocusedAgent = subscribeFocusedAgent(() =>
+      recentAgents.focused(getFocusedAgent()),
+    );
     const detach = attachKeyboardSources({
       keyDown: handleKeyDown,
       keyUp: handleKeyUp,
@@ -281,6 +296,7 @@ export function useKeyboardShortcuts({
         }),
     });
     return () => {
+      unsubscribeFocusedAgent();
       detach();
       heldModifiers.reset();
       pipeline.dispose();

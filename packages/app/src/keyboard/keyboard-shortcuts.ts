@@ -167,6 +167,8 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
     "workspace-jump-index",
     "workspace-prev",
     "workspace-next",
+    "agent-recent-next",
+    "agent-recent-prev",
     "pin-workspace",
     "archive-workspace",
     "undo-archive-workspace",
@@ -222,6 +224,8 @@ const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
   "workspace-tab-jump-index": "settings.shortcuts.help.jumpToTab",
   "workspace-prev": "settings.shortcuts.help.previousWorkspace",
   "workspace-next": "settings.shortcuts.help.nextWorkspace",
+  "agent-recent-next": "settings.shortcuts.help.nextRecentAgent",
+  "agent-recent-prev": "settings.shortcuts.help.previousRecentAgent",
   "workspace-tab-prev": "settings.shortcuts.help.previousTab",
   "workspace-tab-next": "settings.shortcuts.help.nextTab",
   "workspace-pane-split-right": "settings.shortcuts.help.splitPaneRight",
@@ -641,6 +645,49 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
       section: "tabs-panes",
       label: "Jump to tab",
       defaultDisplayKeys: ["alt", "shift", "1-9"],
+    },
+  },
+
+  // --- Recent agents ---
+  // Ctrl on every platform, Mac included, as Ctrl+Tab is everywhere. Browsers keep Ctrl+Tab for
+  // their own tabs, so only Electron and native receive it. Releasing Control ends the walk; the
+  // walk itself lives in recent-agents.ts.
+  {
+    id: "agent-navigate-recent-ctrl-tab",
+    action: "agent.navigate.recent",
+    combo: "Ctrl+Tab",
+    // Each step opens an agent; a held key would load them at the repeat rate.
+    repeat: false,
+    // Not from the browser pane: its page never reports Control's release, so a walk could not end.
+    when: {
+      desktopBindings: true,
+      commandCenter: false,
+      focusScope: ["message-input", "editable", "terminal", "other"],
+    },
+    payload: { type: "delta", delta: 1 },
+    help: {
+      id: "agent-recent-next",
+      section: "workspaces",
+      label: "Next recent agent",
+    },
+  },
+  {
+    id: "agent-navigate-recent-ctrl-shift-tab",
+    action: "agent.navigate.recent",
+    combo: "Ctrl+Shift+Tab",
+    // Each step opens an agent; a held key would load them at the repeat rate.
+    repeat: false,
+    // Not from the browser pane: its page never reports Control's release, so a walk could not end.
+    when: {
+      desktopBindings: true,
+      commandCenter: false,
+      focusScope: ["message-input", "editable", "terminal", "other"],
+    },
+    payload: { type: "delta", delta: -1 },
+    help: {
+      id: "agent-recent-prev",
+      section: "workspaces",
+      label: "Previous recent agent",
     },
   },
 
