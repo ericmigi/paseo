@@ -9,6 +9,8 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useSessionStore } from "@/stores/session-store";
+import { confirmDialog } from "@/utils/confirm-dialog";
+import { confirmArchiveWithHeartbeats } from "./archive-heartbeat-warning";
 import { agentHistoryQueryKey, allAgentHistoryQueryRootKey } from "./agent-history-query-key";
 
 export const ARCHIVE_AGENT_PENDING_QUERY_KEY = ["archive-agent-pending"] as const;
@@ -458,6 +460,16 @@ export function useArchiveAgent() {
 
   const archiveAgent = useCallback(
     async (input: ArchiveAgentInput): Promise<void> => {
+      const client = useSessionStore.getState().sessions[input.serverId]?.client ?? null;
+      if (
+        client &&
+        !(await confirmArchiveWithHeartbeats(input, {
+          listSchedules: () => client.scheduleList(),
+          confirm: confirmDialog,
+        }))
+      ) {
+        return;
+      }
       await archiveMutateAsync(input);
     },
     [archiveMutateAsync],
