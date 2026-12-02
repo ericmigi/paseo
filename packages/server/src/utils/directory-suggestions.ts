@@ -4,6 +4,7 @@ import path from "node:path";
 import pLimit from "p-limit";
 import { scorePathMatch, type MatchScore } from "@getpaseo/protocol/search/text-match";
 import { isPathInsideRoot } from "./path.js";
+import { folderAccess } from "./macos-folder-access.js";
 import { runGitCommand } from "./run-git-command.js";
 
 export type DirectorySuggestionKind = "file" | "directory";
@@ -136,9 +137,12 @@ function sharedFilesystemCall<T>(key: string, call: () => Promise<T>): Promise<T
 }
 
 function readdir(directory: string): Promise<Dirent[]> {
-  return sharedFilesystemCall(`readdir:${directory}`, () =>
-    fs.readdir(directory, { withFileTypes: true }),
-  );
+  return sharedFilesystemCall(`readdir:${directory}`, async () => {
+    if (!(await folderAccess.canRead(directory))) {
+      throw new Error(`Waiting for macOS permission to read ${directory}`);
+    }
+    return fs.readdir(directory, { withFileTypes: true });
+  });
 }
 
 function realpath(target: string): Promise<string> {

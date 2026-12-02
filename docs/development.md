@@ -29,6 +29,30 @@ the titlebar row. Production builds leave the variable unset and show no label.
 
 `npm run dev` is only a shorthand for `npm run dev:server`. Keep `127.0.0.1:6767` for the packaged app and production-style `~/.paseo` state.
 
+## Local macOS desktop install
+
+`scripts/local-install-mac.sh` builds `Paseo.app` from this checkout, replaces
+`/Applications/Paseo.app`, links the `paseo` CLI into `~/.local/bin` and relaunches the app.
+Quitting the app stops the daemon and every agent, so run it from a terminal outside Paseo.
+
+```bash
+scripts/local-install-mac.sh
+PASEO_MAC_SIGN_IDENTITY="Your Name (TEAMID)" scripts/local-install-mac.sh  # another Apple Development cert
+```
+
+Sign with an Apple Development certificate, never ad-hoc (`-c.mac.identity=-`). macOS keys privacy
+grants such as Full Disk Access to the app's signature. An ad-hoc signature is a hash of the build,
+so every reinstall drops the grant and macOS asks again for Downloads, Documents and Desktop. A
+certificate signature stays the same across builds. After the first install with a new
+certificate, re-add Paseo once under System Settings > Privacy & Security > Full Disk Access.
+Check the signature with `codesign -d -r- /Applications/Paseo.app`: it should name the
+certificate, not a `cdhash`.
+
+Until that dialog is answered, reads of the folder block. The daemon lists these folders in a
+child process before reading them in-process and skips them while the dialog is open, so the
+dialog cannot stall the daemon's threadpool; running chats get a notice to answer it on the Mac
+(`packages/server/src/utils/macos-folder-access.ts`).
+
 ## Nix desktop package
 
 The flake exposes `packages.<system>.desktop` on Linux and macOS:

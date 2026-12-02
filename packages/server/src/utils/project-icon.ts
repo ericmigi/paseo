@@ -1,6 +1,8 @@
 import { readdir, readFile, stat } from "fs/promises";
 import { extname, join } from "path";
 
+import { folderAccess } from "./macos-folder-access.js";
+
 /**
  * Icon file patterns to search for, in priority order.
  * Patterns starting with '*' are glob patterns (e.g., icon-*.png).
@@ -496,6 +498,7 @@ async function findDirRecursively(
  * @returns The icon data with mime type, or null if not found
  */
 export async function getProjectIcon(projectDir: string): Promise<ProjectIcon | null> {
+  if (!(await folderAccess.canRead(projectDir))) return null;
   const iconPath = await findProjectIcon(projectDir);
   if (!iconPath) {
     return null;

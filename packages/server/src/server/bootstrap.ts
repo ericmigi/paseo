@@ -188,6 +188,7 @@ import {
 } from "./managed-processes/managed-processes.js";
 import { terminateWithTreeKill } from "../utils/tree-kill.js";
 import { withTimeout } from "../utils/promise-timeout.js";
+import { folderAccess } from "../utils/macos-folder-access.js";
 import { isHostnameAllowed, type HostnamesConfig } from "./hostnames.js";
 import {
   createRequireBearerMiddleware,
@@ -1008,6 +1009,29 @@ export async function createPaseoDaemon(
     resolvePaseoToolPolicy: (provider) =>
       resolvePaseoToolPolicy(provider, daemonConfigStore.get().providers),
     logger,
+  });
+  // A macOS privacy dialog blocks reads until someone clicks it on the Mac. Say so in the
+  // chats people are watching, so a remote user knows to answer it (e.g. via screen sharing).
+  const unsubscribeFolderAccess = folderAccess.onAccessPrompt(({ folder, state }) => {
+    const messages: Record<typeof state, string> = {
+      pending: `macOS is showing a dialog on the Mac asking to let Paseo access ${folder}. Paseo skips that folder until someone clicks Allow or Don't Allow on the Mac.`,
+      granted: `Paseo can now access ${folder}.`,
+      denied: `Paseo was not allowed to access ${folder}. Grant it in System Settings > Privacy & Security.`,
+    };
+    const message = messages[state];
+    for (const agent of agentManager.listAgents()) {
+      const inFolder = agent.cwd === folder || agent.cwd.startsWith(`${folder}/`);
+      if (agent.lifecycle !== "running" && !(inFolder && agent.lifecycle !== "closed")) continue;
+      agentManager
+        .appendTimelineItem(agent.id, {
+          type: "notification",
+          level: state === "granted" ? "info" : "warning",
+          message,
+        })
+        .catch((err) =>
+          logger.warn({ err, agentId: agent.id }, "Failed to post folder access notice"),
+        );
+    }
   });
   const syncPluginProviders = () => {
     agentManager.updateProviderRegistry(
@@ -2053,6 +2077,7 @@ export async function createPaseoDaemon(
     unsubscribeObservedUsage();
     await hubRelationships.stop();
     workspaceReconciliation.dispose();
+    unsubscribeFolderAccess();
     scriptHealthMonitor.stop();
     unsubscribeIdleRuntimeCleanup();
     await idleRuntimeCleanup.close();

@@ -3,6 +3,7 @@ import type { FileHandle } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { expandUserPath, resolvePathFromBase } from "../path-utils.js";
+import { folderAccess } from "../../utils/macos-folder-access.js";
 import { runGitCommand } from "../../utils/run-git-command.js";
 
 export type ExplorerEntryKind = "file" | "directory";
@@ -162,6 +163,9 @@ export async function listDirectoryEntries({
 
   if (!stats.isDirectory()) {
     throw new Error("Requested path is not a directory");
+  }
+  if (!(await folderAccess.canRead(directoryPath.resolvedPath))) {
+    throw new Error("macOS is asking for permission to read this folder. Allow it on the Mac.");
   }
 
   const dirents = await fs.readdir(directoryPath.resolvedPath, { withFileTypes: true });

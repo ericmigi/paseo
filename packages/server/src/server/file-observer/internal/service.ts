@@ -9,6 +9,7 @@ import type {
 import type { CreateObservationBackend, ObserverMetrics } from "./contracts.js";
 import { createManagedObservation, type ManagedObservation } from "./observation.js";
 import type { ObserverPaths } from "./paths.js";
+import { folderAccess } from "../../../utils/macos-folder-access.js";
 
 export class FileObserverService implements FileObserver {
   private state:
@@ -35,6 +36,9 @@ export class FileObserverService implements FileObserver {
     options: FileObserverOptions = {},
   ): Promise<FileObserverSubscription> {
     if (this.state.status === "closed") throw new Error("File observer is closed");
+    if (!(await folderAccess.canRead(directory))) {
+      throw new Error(`Waiting for macOS permission to read ${directory}`);
+    }
     const state = this.state;
     let observation!: ManagedObservation;
     observation = createManagedObservation({
