@@ -1573,6 +1573,26 @@ export async function createPaseoDaemon(
     idleRuntimeCleanup,
   );
 
+  const workspaceScripts = createWorkspaceScriptsService({
+    serviceProxy,
+    scriptRuntimeStore,
+    terminalManager,
+    workspaceRegistry,
+    projectRegistry,
+    workspaceRuntimeStore,
+    getDaemonTcpPort: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.port : null),
+    getDaemonTcpHost: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.host : null),
+    serviceProxyPublicBaseUrl,
+    resolveScriptHealth: (hostname) => scriptHealthMonitor.getHealthForHostname(hostname),
+    logger,
+    emit: (message) => wsServer?.broadcast(wrapSessionMessage(message)),
+    publishStatusUpdate: (message) => wsServer?.publishScriptStatusUpdate(message),
+    spawnWorkspaceScript,
+    assertAutomationAllowed: (workspaceId) =>
+      assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),
+    getGlobalServicePorts: () => daemonConfigStore.readServicePorts(),
+  });
+
   const createAgentToolHostDependencies = (
     runtime: PaseoToolRuntimeContext,
   ): PaseoToolHostDependencies => ({
@@ -1619,25 +1639,7 @@ export async function createPaseoDaemon(
       await emitWorkspaceUpdatesExternal([workspace.workspaceId]);
       return workspace;
     },
-    workspaceScripts: createWorkspaceScriptsService({
-      serviceProxy,
-      scriptRuntimeStore,
-      terminalManager,
-      workspaceRegistry,
-      projectRegistry,
-      workspaceRuntimeStore,
-      getDaemonTcpPort: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.port : null),
-      getDaemonTcpHost: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.host : null),
-      serviceProxyPublicBaseUrl,
-      resolveScriptHealth: (hostname) => scriptHealthMonitor.getHealthForHostname(hostname),
-      logger,
-      emit: (message) => wsServer?.broadcast(wrapSessionMessage(message)),
-      publishStatusUpdate: (message) => wsServer?.publishScriptStatusUpdate(message),
-      spawnWorkspaceScript,
-      assertAutomationAllowed: (workspaceId) =>
-        assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),
-      getGlobalServicePorts: () => daemonConfigStore.readServicePorts(),
-    }),
+    workspaceScripts,
     markWorkspaceArchiving,
     clearWorkspaceArchiving,
     ensureWorkspaceForCreate: createAgentCommandDependencies.ensureWorkspaceForCreate,
@@ -1795,6 +1797,9 @@ export async function createPaseoDaemon(
   }
 
   logger.info({ elapsed: elapsed() }, "Bootstrap complete, ready to start listening");
+
+  const autostartAbort = new AbortController();
+  let autostartRun: Promise<void> = Promise.resolve();
 
   const start = async () => {
     let mainStarted = false;
@@ -2045,6 +2050,9 @@ export async function createPaseoDaemon(
       // model loading doesn't block the server from accepting connections.
       speechService.start();
       scriptHealthMonitor.start();
+      autostartRun = listActiveWorkspacesExternal()
+        .then((workspaces) => workspaceScripts.autostart(workspaces, autostartAbort.signal))
+        .catch((error) => logger.warn({ err: error }, "Workspace script autostart failed"));
     } catch (error) {
       localCredential = null;
       await deleteLocalCredential(config.paseoHome);
@@ -2066,6 +2074,9 @@ export async function createPaseoDaemon(
 
   const stop = async (options?: { keepTerminals?: boolean }) => {
     const keepTerminals = options?.keepTerminals === true;
+    // A script launched mid-shutdown could outlive this daemon in a kept terminal.
+    autostartAbort.abort();
+    await autostartRun;
     let terminalShutdownError: unknown = null;
     localCredential = null;
     await deleteLocalCredential(config.paseoHome);

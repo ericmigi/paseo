@@ -38,6 +38,17 @@ paseo script stop <name> [--cwd <path> | --workspace <workspace-id>]
 
 The commands return the same script metadata shown by the workspace: lifecycle, service port, proxy URLs, health, exit code, and supervised terminal ID. `stop` terminates the managed terminal rather than only removing the proxy route, so normal script lifecycle cleanup remains authoritative. MCP exposes matching `list_workspace_scripts`, `start_workspace_script`, and `stop_workspace_script` tools; those require an explicit workspace ID.
 
+Add `"autostart": true` to a service script to have the daemon start it every time the daemon starts, including when the desktop app starts the daemon at login:
+
+```json
+{ "scripts": { "web": { "type": "service", "command": "npm run dev", "autostart": true } } }
+```
+
+At boot the daemon goes through every non-archived workspace and starts its autostart services through the same path as `paseo script start`, so untrusted checkouts stay blocked. A script that fails to start is logged in `daemon.log` and skipped. Paseo does not restart a script that exits later.
+
+- Each worktree has its own checkout of `paseo.json`, so a committed autostart script starts once per active worktree. A fixed `port` collides on the second one; leave `port` unset.
+- Terminals outlive a daemon restart (see [terminal-worker.md](terminal-worker.md)). If a terminal named after the script is still open in that workspace, autostart leaves it alone. That surviving copy has no proxy route and shows as stopped. `paseo script stop` cannot reach it: close the terminal, then start the script again.
+
 ## Configuration
 
 Add a `serviceProxy` block under `daemon` in `~/.paseo/config.json`:

@@ -25,6 +25,7 @@ import {
   buildWorkspaceScriptPayloads,
   readPaseoConfigForProjection,
 } from "../../script-status-projection.js";
+import { getScriptConfigs, isServiceScript } from "../../../utils/worktree.js";
 import { deriveProjectServiceSlug, deriveProjectSlug } from "../../workspace-git-metadata.js";
 import type { PaseoServicePortAllocation } from "@getpaseo/protocol/paseo-config-schema";
 
@@ -49,6 +50,10 @@ export interface WorkspaceScriptsService {
   launch(input: { workspaceId: string; scriptName: string }): Promise<WorkspaceScriptPayload>;
   stop(input: { workspaceId: string; scriptName: string }): Promise<WorkspaceScriptPayload>;
   start(request: StartWorkspaceScriptRequest): Promise<void>;
+  autostart(
+    workspaces: Array<{ workspaceId: string; cwd: string }>,
+    signal: AbortSignal,
+  ): Promise<void>;
 }
 
 export function createWorkspaceScriptsService(deps: {
@@ -274,5 +279,39 @@ export function createWorkspaceScriptsService(deps: {
     }
   }
 
-  return { buildSnapshot, emitStatusUpdate, list, launch, stop, start };
+  // Starts every `"autostart": true` service script of the given workspaces. Each failure is
+  // logged and skipped so one broken script never holds back the others.
+  async function autostart(
+    workspaces: Array<{ workspaceId: string; cwd: string }>,
+    signal: AbortSignal,
+  ) {
+    if (!terminalManager) return;
+    for (const workspace of workspaces) {
+      const paseoConfig = await readPaseoConfigForProjection(workspace.cwd, logger);
+      const names = [...getScriptConfigs(paseoConfig)]
+        .filter(([, config]) => isServiceScript(config) && config.autostart)
+        .map(([name]) => name);
+      for (const scriptName of names) {
+        if (signal.aborted) return;
+        const context = { workspaceId: workspace.workspaceId, scriptName };
+        try {
+          // Terminals outlive a daemon restart, but the runtime store does not: a live terminal
+          // named after the script is the copy the previous daemon started.
+          const terminals = await terminalManager.getTerminals(workspace.cwd, {
+            workspaceId: workspace.workspaceId,
+          });
+          if (terminals.some((t) => t.name === scriptName && !t.getExitInfo())) {
+            logger.info(context, "Autostart skipped: script terminal is still running");
+            continue;
+          }
+          await launch(context);
+          logger.info(context, "Autostarted workspace script");
+        } catch (error) {
+          logger.warn({ ...context, err: error }, "Failed to autostart workspace script");
+        }
+      }
+    }
+  }
+
+  return { buildSnapshot, emitStatusUpdate, list, launch, stop, start, autostart };
 }

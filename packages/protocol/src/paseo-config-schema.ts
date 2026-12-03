@@ -39,6 +39,7 @@ export const PaseoScriptEntryRawSchema = z
     type: z.unknown().optional(),
     command: z.unknown().optional(),
     port: z.unknown().optional(),
+    autostart: z.unknown().optional(),
   })
   .passthrough();
 
