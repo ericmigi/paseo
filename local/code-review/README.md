@@ -21,13 +21,14 @@ Run log: `~/.local/state/code-review/runs.jsonl`, full output per run in `runs/<
 
 ```bash
 cd ~/dev/paseo/local/code-review
+mkdir -p ~/.local/bin ~/.codex/git-hooks
 install -m 755 bin/code-review ~/.local/bin/code-review
 mkdir -p ~/plugins && rsync -a cc-review/ ~/plugins/cc-review/
 install -m 755 git-hooks/pre-commit ~/.codex/git-hooks/pre-commit
 git config --global core.hooksPath ~/.codex/git-hooks
 for r in paseo simlock; do
   cp lefthook-local.yml ~/dev/$r/ && git -C ~/dev/$r config core.hooksPath ~/dev/$r/.git/hooks
-  grep -qx lefthook-local.yml ~/dev/$r/.git/info/exclude || echo lefthook-local.yml >> ~/dev/$r/.git/info/exclude
+  grep -qx /lefthook-local.yml ~/dev/$r/.git/info/exclude || echo /lefthook-local.yml >> ~/dev/$r/.git/info/exclude
   (cd ~/dev/$r && node_modules/.bin/lefthook install --force)
 done
 ```

@@ -1,0 +1,7 @@
+# Local only (in .git/info/exclude). This repo sets core.hooksPath to its own .git/hooks so
+# `lefthook install` stops overwriting the global ~/.codex/git-hooks/pre-commit; this job
+# keeps the Codex commit gate (Neon code review) running here. It self-skips for non-Codex commits.
+pre-commit:
+  jobs:
+    - name: code-review-gate
+      run: CODEX_SKIP_REPO_LOCAL_HOOK=1 node "$HOME/plugins/cc-review/scripts/cc-review.mjs" precommit
