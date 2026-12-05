@@ -84,8 +84,17 @@ def review_prompt(target, context, diff):
     ] + ([f"\n--- CHANGE ({git_command(target)}) ---\n{diff}"] if diff is not None else []))
 
 
+# Git hooks export GIT_DIR, GIT_INDEX_FILE etc.; inherited, they make `git -C <copy>` act on the real repo.
+CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def git(cwd, *args, **kw):
-    return subprocess.run(["git", "-C", cwd, *args], check=True, capture_output=True, **kw).stdout
+    return subprocess.run(["git", "-C", cwd, *args], check=True, capture_output=True, env=CLEAN_ENV, **kw).stdout
+
+
+def remove_copy(root, copy):
+    subprocess.run(["git", "-C", root, "worktree", "remove", "--force", copy], capture_output=True, env=CLEAN_ENV)
+    shutil.rmtree(copy, ignore_errors=True)
 
 
 def make_copy(cwd, target):
@@ -93,6 +102,14 @@ def make_copy(cwd, target):
     stop sandboxed shell writes (sed -i got through in testing), so Neon never runs in the real checkout."""
     root = git(cwd, "rev-parse", "--show-toplevel", text=True).strip()
     copy = tempfile.mkdtemp(prefix="code-review-")
+    try:
+        return root, copy, fill_copy(root, copy, target)
+    except BaseException:
+        remove_copy(root, copy)
+        raise
+
+
+def fill_copy(root, copy, target):
     git(root, "worktree", "add", "--detach", "--quiet", copy, "HEAD")
     kind, ref = target
     if kind in ("--uncommitted", "--staged"):
@@ -101,23 +118,25 @@ def make_copy(cwd, target):
             git(copy, "apply", "--index", "--whitespace=nowarn", input=patch)
         if kind == "--uncommitted":
             for f in git(root, "ls-files", "--others", "--exclude-standard", "-z", text=True).split("\0"):
-                if f:
+                src = os.path.join(root, f)
+                # nested repos come back as "dir/"; skip them, but keep symlinks (even to directories)
+                if f and (os.path.islink(src) or not os.path.isdir(src)):
                     os.makedirs(os.path.dirname(os.path.join(copy, f)) or copy, exist_ok=True)
-                    shutil.copy2(os.path.join(root, f), os.path.join(copy, f))
+                    shutil.copy2(src, os.path.join(copy, f), follow_symlinks=False)
             git(copy, "add", "-A")  # throwaway copy: staging makes untracked files show in the diff
         diff = git(copy, "diff", "--cached", "HEAD", errors="replace", text=True)
     elif kind == "--base":
         diff = git(root, "diff", f"{ref}...HEAD", errors="replace", text=True)
     else:
         diff = git(root, "show", ref, errors="replace", text=True)
-    return root, copy, diff
+    return diff
 
 
 def neon_out_of_credits():
     """Reason string if Neon's 5-hour or weekly limit is used up, else None (also None if /usage fails)."""
     try:
         p = subprocess.run(["agy", "-p=/usage", "--output-format", "json", "--print-timeout", "60s"],
-                           capture_output=True, text=True, timeout=90)
+                           capture_output=True, text=True, timeout=90, env=CLEAN_ENV)
         data = json.loads(p.stdout[p.stdout.index("{"):])
     except (ValueError, subprocess.TimeoutExpired):
         return None
@@ -137,7 +156,7 @@ def neon_out_of_credits():
 
 def run_with_progress(cmd, cwd, timeout, label):
     """subprocess.run with a stderr line every 60s, so a waiting agent can tell it's alive."""
-    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    p = subprocess.Popen(cmd, cwd=cwd, env=CLEAN_ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True)
     start = time.time()
     while True:
@@ -167,19 +186,22 @@ def run_neon(cwd, target, context, rec):
     if spent:
         rec["fallback_reason"] = spent
         return None
+    timeout = int(os.environ.get("CODE_REVIEW_NEON_TIMEOUT", "1500"))
+    rec["neon_timeout"] = timeout
     t = time.time()
     try:
         root, copy, diff = make_copy(cwd, target)
-    except subprocess.CalledProcessError as e:
-        rec["fallback_reason"] = f"could not make review copy: {(e.stderr or b'').decode(errors='replace').strip()[:200]}"
+    except (subprocess.CalledProcessError, OSError) as e:
+        detail = getattr(e, "stderr", None) or str(e)
+        if isinstance(detail, bytes):
+            detail = detail.decode(errors="replace")
+        rec["fallback_reason"] = f"could not make review copy: {detail.strip()[:200]}"
         return None
     rec["t_copy"] = round(time.time() - t, 1)
     rec["diff_bytes"] = len(diff.encode())
     rec["diff_files"] = len(re.findall(r"^diff --git ", diff, re.M))
     embed = os.environ.get("CODE_REVIEW_EMBED_DIFF", "1") != "0" and rec["diff_bytes"] <= MAX_EMBED
     rec["embedded_diff"] = embed
-    timeout = int(os.environ.get("CODE_REVIEW_NEON_TIMEOUT", "1500"))
-    rec["neon_timeout"] = timeout
     cmd = ["agy", f"-p={review_prompt(target, context, diff if embed else None)}", "--model", NEON_MODEL,
            "--settings", json.dumps(NEON_SETTINGS), "--output-format", "json",
            "--print-timeout", f"{timeout}s"]
@@ -191,8 +213,7 @@ def run_neon(cwd, target, context, rec):
         return None
     finally:
         rec["t_neon"] = round(time.time() - t, 1)
-        subprocess.run(["git", "-C", root, "worktree", "remove", "--force", copy], capture_output=True)
-        shutil.rmtree(copy, ignore_errors=True)
+        remove_copy(root, copy)
     try:
         data = json.loads(out[out.index("{"):])
     except ValueError:

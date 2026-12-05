@@ -315,3 +315,84 @@ test("precommit logs each gate run to the shared code-review run log", () => {
   assert.equal(rec.reviewer, "neon");
   assert.equal(rec.exit, "passed");
 });
+
+test("parseClaudeReview prefers structured_output and rejects reviews without findings", () => {
+  assert.deepEqual(
+    parseClaudeReview(
+      JSON.stringify({ result: "", structured_output: { findings: [], summary: "ok" } }),
+    ),
+    { findings: [], summary: "ok" },
+  );
+  assert.throws(() => parseClaudeReview(JSON.stringify({ result: "{}" })), /no findings array/);
+  assert.throws(() => parseClaudeReview(JSON.stringify({ result: "null" })), /no findings array/);
+  assert.throws(
+    () => parseClaudeReview(JSON.stringify({ is_error: true, result: "boom" })),
+    /error/,
+  );
+});
+
+test("precommit blocks when the Claude fallback returns no findings array", () => {
+  const repo = makeTempRepo();
+  const fakeClaude = makeFakeClaude({ type: "result", result: JSON.stringify({ issues: [] }) });
+  const result = run("node", [SCRIPT, "precommit"], {
+    cwd: repo,
+    check: false,
+    env: {
+      ...process.env,
+      CODEX_PRECOMMIT_REVIEW: "1",
+      CC_REVIEW_SKIP_NEON: "1",
+      CODE_REVIEW_STATE: fs.mkdtempSync(path.join(os.tmpdir(), "cc-review-state-")),
+      CC_REVIEW_CLAUDE_BIN: fakeClaude,
+    },
+  });
+  assert.equal(result.status, 1);
+});
+
+test("script runs main() when started through a relative path or a symlink", () => {
+  const repo = makeTempRepo();
+  const link = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cc-review-link-")),
+    "cc-review.mjs",
+  );
+  fs.symlinkSync(SCRIPT, link);
+  for (const entry of [link, path.relative(repo, SCRIPT)]) {
+    const result = run("node", [entry, "precommit"], {
+      cwd: repo,
+      check: false,
+      env: {
+        ...process.env,
+        CODEX_PRECOMMIT_REVIEW: "1",
+        CC_REVIEW_SKIP_NEON: "1",
+        CODE_REVIEW_STATE: fs.mkdtempSync(path.join(os.tmpdir(), "cc-review-state-")),
+        CC_REVIEW_CLAUDE_BIN: "/nonexistent/claude",
+      },
+    });
+    assert.equal(result.status, 1, `${entry} should reach the review and fail closed`);
+  }
+});
+
+test("reviewers do not inherit the hook's GIT_* variables", () => {
+  const repo = makeTempRepo();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-review-env-"));
+  const fakeAgy = path.join(dir, "agy");
+  fs.writeFileSync(
+    fakeAgy,
+    `#!/bin/sh\nenv | grep '^GIT_' >> ${dir}/seen-env\nprintf '%s\\n' '{"status":"SUCCESS","structured_output":{"findings":[],"summary":"ok"}}'\n`,
+  );
+  fs.chmodSync(fakeAgy, 0o755);
+  fs.writeFileSync(path.join(dir, "seen-env"), "");
+  const { CC_REVIEW_SKIP_NEON: _skip, ...env } = process.env;
+  const result = run("node", [SCRIPT, "precommit"], {
+    cwd: repo,
+    check: false,
+    env: {
+      ...env,
+      CODEX_PRECOMMIT_REVIEW: "1",
+      CODE_REVIEW_STATE: dir,
+      CC_REVIEW_AGY_BIN: fakeAgy,
+      GIT_INDEX_FILE: path.join(repo, ".git", "index"),
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(dir, "seen-env"), "utf8"), "");
+});

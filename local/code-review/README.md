@@ -14,6 +14,8 @@ snapshot of the live copies. Edit the live copy, then copy it back here and comm
 | `instructions/codex-agents-md.md`   | "Code review" section of `~/.codex/AGENTS.md`                       | What Codex agents are told                                                     |
 | `instructions/antigravity-rules.md` | end of `~/.gemini/config/plugins/migrated-settings/rules/claude.md` | What Antigravity agents are told                                               |
 
+Tests: `node --test cc-review/tests/cc-review.test.mjs` and `python3 -I bin/test_code_review.py`.
+
 Run log: `~/.local/state/code-review/runs.jsonl`, full output per run in `runs/<id>.txt`.
 `code-review --log` lists recent runs. History of the setup: `LOCAL-CHANGES.md` (local, not committed).
 

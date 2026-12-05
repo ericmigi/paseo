@@ -32,6 +32,12 @@ function envFlag(name, fallback = false) {
   return !["0", "false", "no"].includes(String(value).toLowerCase());
 }
 
+// Git exports GIT_DIR, GIT_INDEX_FILE etc. into hooks. Our own git calls need them; the reviewers
+// (agy, claude) must not inherit them, or any git they run acts on the real repo.
+function reviewerEnv() {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+}
+
 function run(command, args, options = {}) {
   return spawnSync(command, args, {
     cwd: options.cwd,
@@ -198,11 +204,23 @@ function stripJsonFence(text) {
 
 function parseClaudeReview(rawOutput) {
   const outer = JSON.parse(rawOutput);
-  const result = outer.result;
-  if (result && typeof result === "object") {
-    return result;
+  if (outer.is_error) {
+    throw new Error(
+      `Claude returned an error: ${String(outer.result ?? outer.subtype).slice(0, 200)}`,
+    );
   }
-  return JSON.parse(stripJsonFence(result));
+  const result = outer.result;
+  const review =
+    outer.structured_output && typeof outer.structured_output === "object"
+      ? outer.structured_output
+      : result && typeof result === "object"
+        ? result
+        : JSON.parse(stripJsonFence(result));
+  // A review without a findings list must block, not pass as "no findings".
+  if (!review || typeof review !== "object" || !Array.isArray(review.findings)) {
+    throw new Error("review has no findings array");
+  }
+  return review;
 }
 
 function compactSystemPrompt() {
@@ -264,7 +282,7 @@ function runClaude(prompt, options = {}) {
   for (const attempt of attempts) {
     const result = run(claudeBin, claudeArgs(attempt), {
       input: prompt,
-      env: process.env,
+      env: reviewerEnv(),
       maxBuffer: 20 * 1024 * 1024,
     });
     lastResult = result;
@@ -559,11 +577,16 @@ function runNeon(prompt) {
       "--json-schema",
       fs.readFileSync(REVIEW_SCHEMA_PATH, "utf8"),
       "--settings",
-      JSON.stringify({ permissions: { deny: ["write_file(*)"] } }),
+      JSON.stringify({ permissions: { deny: ["write_file(*)", "command(*)"] } }),
       "--print-timeout",
       `${timeout}s`,
     ],
-    { cwd: neonDir, env: process.env, maxBuffer: 20 * 1024 * 1024, timeout: (timeout + 60) * 1000 },
+    {
+      cwd: neonDir,
+      env: reviewerEnv(),
+      maxBuffer: 20 * 1024 * 1024,
+      timeout: (timeout + 60) * 1000,
+    },
   );
   fs.rmSync(neonDir, { recursive: true, force: true });
   gateRec.t_neon = Math.round((Date.now() - gateRec.start) / 100) / 10;
@@ -587,6 +610,7 @@ function runNeon(prompt) {
 // `agy -p /usage` (about 3s) reports the 5-hour and weekly limits Neon shares. Null when unknown.
 function neonOutOfCredits(agyBin) {
   const result = run(agyBin, ["-p=/usage", "--output-format", "json", "--print-timeout", "60s"], {
+    env: reviewerEnv(),
     timeout: 90 * 1000,
   });
   const output = String(result.stdout || "");
@@ -658,7 +682,18 @@ function main() {
   process.exitCode = 2;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+function isEntryPoint() {
+  try {
+    return (
+      fs.realpathSync(fileURLToPath(import.meta.url)) ===
+      fs.realpathSync(path.resolve(process.argv[1] ?? ""))
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   main();
 }
 
