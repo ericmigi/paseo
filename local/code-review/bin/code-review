@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""code-review: Eric's "code review". Gemini 4 Neon (High) first; Codex if Neon fails or is out of credits.
+
+Read-only. Prints which reviewer ran, then its findings. Works from any agent (Claude, Codex, Paseo, Antigravity).
+
+  code-review [-C DIR] [--uncommitted | --staged | --base REF | --commit SHA] [CONTEXT...]
+  code-review --log [N]        last N runs (default 20) from the run log
+
+Default target: --uncommitted. CONTEXT is free text: what the change is for, risk areas to check.
+Every run appends one JSON line to ~/.local/state/code-review/runs.jsonl and keeps its full
+output in ~/.local/state/code-review/runs/<id>.txt. The commit gate (cc-review.mjs) logs there too.
+Env: CODE_REVIEW_SKIP_NEON=1 goes straight to Codex (also how the fallback is tested).
+     CODE_REVIEW_NEON_TIMEOUT (seconds, default 1500). Don't lower it: a cut-off Neon run
+     falls back to Codex and starts the review over.
+     CODE_REVIEW_EMBED_DIFF=0 makes Neon fetch the diff itself (the old, slower behaviour).
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+NEON_MODEL = os.environ.get("CODE_REVIEW_NEON_MODEL") or "gemini-4-neon-high"
+STATE = os.environ.get("CODE_REVIEW_STATE") or os.path.expanduser("~/.local/state/code-review")
+MAX_EMBED = 200_000  # bytes of diff put in the prompt; bigger diffs: Neon reads them itself
+# Headless agy auto-denies any command not allowed here; write_file is denied outright.
+NEON_SETTINGS = {
+    "permissions": {
+        "allow": [f"command({c})" for c in (
+            "git diff", "git show", "git log", "git status", "git blame", "git ls-files",
+            "git merge-base", "git rev-parse", "git grep", "rg", "grep", "ls", "cat", "head", "tail", "wc", "find",
+        )] + ["read_file(*)"],
+        "deny": ["write_file(*)"],
+    }
+}
+
+
+def parse_args(argv):
+    cwd, target, context = os.getcwd(), ("--uncommitted", None), []
+    it = iter(argv)
+    for a in it:
+        if a == "-C":
+            cwd = next(it)
+        elif a in ("--uncommitted", "--staged"):
+            target = (a, None)
+        elif a in ("--base", "--commit"):
+            target = (a, next(it))
+        elif a in ("-h", "--help"):
+            print(__doc__)
+            sys.exit(0)
+        else:
+            context.append(a)
+    return os.path.abspath(cwd), target, " ".join(context).strip()
+
+
+def git_command(target):
+    kind, ref = target
+    return {
+        "--uncommitted": "git diff HEAD (plus untracked files from git status)",
+        "--staged": "git diff --cached",
+        "--base": f"git diff {ref}...HEAD",
+        "--commit": f"git show {ref}",
+    }[kind]
+
+
+def review_prompt(target, context, diff):
+    if diff is not None:
+        where = ("The full change under review is at the end of this message. Don't fetch it again; "
+                 "read surrounding code and callers from the checkout only where you need them.")
+    else:
+        where = f"See the change with: {git_command(target)}."
+    return "\n".join([
+        "You are the code reviewer for this repository. REVIEW ONLY: do not modify, create or delete any file.",
+        f"{where} Read the repo's own conventions (CLAUDE.md, AGENTS.md, docs/) as needed; review in "
+        "context, not just the raw diff.",
+        f"Context from the author: {context or '(none given)'}",
+        "Report concrete findings only: correctness, regressions, security, data loss, missed callers/tests, "
+        "violations of repo conventions. For each: severity (P0-P3), file:line, what breaks and the fix.",
+        "If the author named risk areas, state 'no issues' explicitly for each area that is clean. "
+        "No style nits, no praise.",
+    ] + ([f"\n--- CHANGE ({git_command(target)}) ---\n{diff}"] if diff is not None else []))
+
+
+def git(cwd, *args, **kw):
+    return subprocess.run(["git", "-C", cwd, *args], check=True, capture_output=True, **kw).stdout
+
+
+def make_copy(cwd, target):
+    """Throwaway worktree with the change applied, plus the change as one diff. agy's deny rules don't
+    stop sandboxed shell writes (sed -i got through in testing), so Neon never runs in the real checkout."""
+    root = git(cwd, "rev-parse", "--show-toplevel", text=True).strip()
+    copy = tempfile.mkdtemp(prefix="code-review-")
+    git(root, "worktree", "add", "--detach", "--quiet", copy, "HEAD")
+    kind, ref = target
+    if kind in ("--uncommitted", "--staged"):
+        patch = git(root, "diff", "--binary", "--cached" if kind == "--staged" else "HEAD")
+        if patch:
+            git(copy, "apply", "--index", "--whitespace=nowarn", input=patch)
+        if kind == "--uncommitted":
+            for f in git(root, "ls-files", "--others", "--exclude-standard", "-z", text=True).split("\0"):
+                if f:
+                    os.makedirs(os.path.dirname(os.path.join(copy, f)) or copy, exist_ok=True)
+                    shutil.copy2(os.path.join(root, f), os.path.join(copy, f))
+            git(copy, "add", "-A")  # throwaway copy: staging makes untracked files show in the diff
+        diff = git(copy, "diff", "--cached", "HEAD", errors="replace", text=True)
+    elif kind == "--base":
+        diff = git(root, "diff", f"{ref}...HEAD", errors="replace", text=True)
+    else:
+        diff = git(root, "show", ref, errors="replace", text=True)
+    return root, copy, diff
+
+
+def neon_out_of_credits():
+    """Reason string if Neon's 5-hour or weekly limit is used up, else None (also None if /usage fails)."""
+    try:
+        p = subprocess.run(["agy", "-p=/usage", "--output-format", "json", "--print-timeout", "60s"],
+                           capture_output=True, text=True, timeout=90)
+        data = json.loads(p.stdout[p.stdout.index("{"):])
+    except (ValueError, subprocess.TimeoutExpired):
+        return None
+    stack = [data]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, dict):
+            if "Neon" in str(node.get("description", "")) and "buckets" in node:
+                for b in node["buckets"]:
+                    if b.get("remaining_fraction", 1) <= 0.01:
+                        return f"Neon {b.get('window')} limit used up, resets {b.get('reset_time')}"
+            stack.extend(node.values())
+    return None
+
+
+def run_with_progress(cmd, cwd, timeout, label):
+    """subprocess.run with a stderr line every 60s, so a waiting agent can tell it's alive."""
+    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True)
+    start = time.time()
+    while True:
+        try:
+            out, err = p.communicate(timeout=60)
+            return p.returncode, out, err
+        except subprocess.TimeoutExpired:
+            elapsed = time.time() - start
+            if elapsed > timeout:
+                p.kill()
+                p.communicate()
+                raise
+            print(f"code-review: {label} still reviewing ({int(elapsed)}s)", file=sys.stderr, flush=True)
+
+
+def run_neon(cwd, target, context, rec):
+    """Returns review text, or None with rec['fallback_reason'] set."""
+    if os.environ.get("CODE_REVIEW_SKIP_NEON") == "1":
+        rec["fallback_reason"] = "CODE_REVIEW_SKIP_NEON=1"
+        return None
+    if not shutil.which("agy"):
+        rec["fallback_reason"] = "agy not on PATH"
+        return None
+    t = time.time()
+    spent = neon_out_of_credits()
+    rec["t_usage"] = round(time.time() - t, 1)
+    if spent:
+        rec["fallback_reason"] = spent
+        return None
+    t = time.time()
+    try:
+        root, copy, diff = make_copy(cwd, target)
+    except subprocess.CalledProcessError as e:
+        rec["fallback_reason"] = f"could not make review copy: {(e.stderr or b'').decode(errors='replace').strip()[:200]}"
+        return None
+    rec["t_copy"] = round(time.time() - t, 1)
+    rec["diff_bytes"] = len(diff.encode())
+    rec["diff_files"] = len(re.findall(r"^diff --git ", diff, re.M))
+    embed = os.environ.get("CODE_REVIEW_EMBED_DIFF", "1") != "0" and rec["diff_bytes"] <= MAX_EMBED
+    rec["embedded_diff"] = embed
+    timeout = int(os.environ.get("CODE_REVIEW_NEON_TIMEOUT", "1500"))
+    rec["neon_timeout"] = timeout
+    cmd = ["agy", f"-p={review_prompt(target, context, diff if embed else None)}", "--model", NEON_MODEL,
+           "--settings", json.dumps(NEON_SETTINGS), "--output-format", "json",
+           "--print-timeout", f"{timeout}s"]
+    t = time.time()
+    try:
+        code, out, err = run_with_progress(cmd, copy, timeout + 60, "Neon")
+    except subprocess.TimeoutExpired:
+        rec["fallback_reason"] = f"timed out after {timeout}s"
+        return None
+    finally:
+        rec["t_neon"] = round(time.time() - t, 1)
+        subprocess.run(["git", "-C", root, "worktree", "remove", "--force", copy], capture_output=True)
+        shutil.rmtree(copy, ignore_errors=True)
+    try:
+        data = json.loads(out[out.index("{"):])
+    except ValueError:
+        data = {}
+    rec["neon"] = {k: data.get(k) for k in ("status", "conversation_id", "num_turns", "duration_seconds")}
+    rec["neon"]["tokens"] = (data.get("usage") or {}).get("total_tokens")
+    response = (data.get("response") or "").strip()
+    if code == 0 and data.get("status") == "SUCCESS" and response:
+        for c in ("/private" + copy, copy):  # macOS temp paths resolve under /private
+            response = response.replace(c, root)
+        return response
+    # No sample of agy's quota error exists yet, so any failure falls back; keep the text for the reason line.
+    detail = (data.get("error") or err or out or "").strip().splitlines()
+    denied = [a.get("display_name") or a.get("action") for a in data.get("denied_actions") or []]
+    rec["fallback_reason"] = (f"exit {code}, status {data.get('status')}: {detail[-1][:300] if detail else 'empty response'}"
+                              + (f"; denied: {denied}" if denied else ""))
+    return None
+
+
+def run_codex(cwd, target, context, rec, log_path):
+    # `codex review` refuses custom instructions with a target, so use exec, read-only, with the same prompt.
+    # -o keeps only the final review for stdout; Codex's progress chatter goes to the run log.
+    last = tempfile.NamedTemporaryFile(prefix="code-review-codex-", suffix=".txt", delete=False).name
+    cmd = ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
+           "-o", last, review_prompt(target, context, None)]
+    t = time.time()
+    try:
+        code, out, err = run_with_progress(cmd, cwd, 3600, "Codex")
+    except subprocess.TimeoutExpired:
+        code, out, err = 124, "", "codex timed out after 3600s"
+    rec["t_codex"] = round(time.time() - t, 1)
+    with open(log_path, "a") as f:
+        f.write(f"\n--- codex transcript ---\n{out}\n{err}\n")
+    review = open(last).read().strip() if os.path.exists(last) else ""
+    os.unlink(last) if os.path.exists(last) else None
+    return code, review or (out + err).strip()[-4000:]
+
+
+def fmt_secs(s):
+    return f"{int(s) // 60}m{int(s) % 60:02d}s"
+
+
+def show_log(n):
+    path = os.path.join(STATE, "runs.jsonl")
+    if not os.path.exists(path):
+        print("no runs logged yet")
+        return 0
+    for line in open(path).readlines()[-n:]:
+        r = json.loads(line)
+        why = f" ({r['fallback_reason'][:80]})" if r.get("fallback_reason") else ""
+        print(f"{r['ts']}  {r.get('source', '?'):11} {r.get('caller', '?'):8} {os.path.basename(r.get('repo', '?')):18} "
+              f"{r.get('reviewer', '?'):6} {fmt_secs(r.get('t_total', 0))}  exit {r.get('exit')}  "
+              f"findings {r.get('findings', {})}{why}")
+    return 0
+
+
+def caller():
+    if os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SHELL"):
+        return "codex"
+    if os.environ.get("CLAUDECODE"):
+        return "claude"
+    if os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("AGY_CONVERSATION_ID"):
+        return "agy"
+    return "terminal"
+
+
+def main():
+    if sys.argv[1:2] == ["--log"]:
+        return show_log(int(sys.argv[2]) if len(sys.argv) > 2 else 20)
+    cwd, target, context = parse_args(sys.argv[1:])
+    os.makedirs(os.path.join(STATE, "runs"), exist_ok=True)
+    run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"
+    log_path = os.path.join(STATE, "runs", f"{run_id}.txt")
+    rec = {"id": run_id, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "source": "code-review", "caller": caller(),
+           "paseo_agent": os.environ.get("PASEO_AGENT_ID"), "repo": cwd, "target": " ".join(x for x in target if x),
+           "context": context[:500]}
+    start = time.time()
+    review = run_neon(cwd, target, context, rec)
+    if review:
+        rec["reviewer"], rec["model"], code = "neon", NEON_MODEL, 0
+        header = f"Reviewer: Gemini 4 Neon ({NEON_MODEL.rsplit('-', 1)[-1].title()}), {fmt_secs(time.time() - start)}"
+    else:
+        print(f"code-review: Neon unavailable ({rec['fallback_reason']}); falling back to Codex", file=sys.stderr, flush=True)
+        rec["reviewer"] = "codex"
+        code, review = run_codex(cwd, target, context, rec, log_path)
+        header = f"Reviewer: Codex (fallback; Neon unavailable: {rec['fallback_reason']}), {fmt_secs(time.time() - start)}"
+    rec["t_total"] = round(time.time() - start, 1)
+    rec["exit"] = code
+    # Approximate: counts severity tags in the text, so a finding that names two severities counts twice.
+    rec["findings"] = {s: len(re.findall(rf"\b{s}\b", review)) for s in ("P0", "P1", "P2", "P3")}
+    with open(log_path, "a") as f:
+        f.write(f"{header}\n\n{review}\n\n--- record ---\n{json.dumps(rec, indent=1)}\n")
+    with open(os.path.join(STATE, "runs.jsonl"), "a") as f:
+        f.write(json.dumps(rec) + "\n")
+    print(f"{header}  [log: {log_path}]\n\n{review}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

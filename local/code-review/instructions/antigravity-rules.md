@@ -1,0 +1,3 @@
+## Code review
+
+"Code review" means the `code-review` command (`~/.local/bin/code-review`): Gemini 4 Neon (High) first, Codex (`codex exec`, read-only) when Neon fails or is out of its 5-hour or weekly credits. "Codex review" is the old name for the same thing: when Eric says "Codex review this", run `code-review`. Usage: `code-review -C <repo> [--uncommitted | --staged | --base <ref> | --commit <sha>] "<what the change is for. Risk areas: A, B>"`. It takes 1-10 minutes; don't set `CODE_REVIEW_NEON_TIMEOUT` lower. `code-review --log` lists recent runs. Share the findings and which reviewer ran, then ask Eric which to fix before committing.

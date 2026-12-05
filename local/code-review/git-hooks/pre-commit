@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+script="${CC_REVIEW_SCRIPT:-$HOME/plugins/cc-review/scripts/cc-review.mjs}"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "Codex pre-commit: node is not installed or not on PATH." >&2
+    exit 1
+fi
+
+if [ ! -f "$script" ]; then
+    echo "Codex pre-commit: CC review script not found: $script" >&2
+    exit 1
+fi
+
+export CC_REVIEW_HOOK_PATH="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)/$(basename -- "$0")"
+exec node "$script" precommit

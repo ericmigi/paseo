@@ -1,0 +1,21 @@
+{
+  "name": "cc-review",
+  "version": "0.1.0",
+  "description": "Fast Claude Code review gate for Codex commits.",
+  "author": {
+    "name": "Eric Migicovsky"
+  },
+  "homepage": "https://github.com/openai/codex-plugin-cc",
+  "repository": "https://github.com/openai/codex-plugin-cc",
+  "license": "MIT",
+  "keywords": ["claude", "codex", "review", "pre-commit"],
+  "interface": {
+    "displayName": "CC Review",
+    "shortDescription": "Run a fast Claude Code staged-diff review before Codex commits.",
+    "longDescription": "CC Review provides a small, testable Claude Code review runner for Codex pre-commit hooks. It limits staged diff context, uses a lean Claude invocation, and preserves repo-local pre-commit hook chaining.",
+    "developerName": "Eric Migicovsky",
+    "category": "Coding",
+    "capabilities": ["Read", "Interactive"],
+    "defaultPrompt": "Run the fast Claude Code staged-diff review."
+  }
+}
