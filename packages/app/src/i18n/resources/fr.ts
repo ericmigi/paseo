@@ -339,9 +339,11 @@ export const fr: TranslationResources = {
     hostLoadFailed: "{{host}} : impossible de charger l’historique",
     searchPlaceholder: "Rechercher dans l’historique",
     noAttention: "Rien ne vous attend pour l’instant",
+    noArchived: "Aucune discussion archivée",
     filters: {
       all: "Tout",
       attention: "Pour vous",
+      archived: "Archivées",
     },
     actions: {
       loadMore: "Charger plus",

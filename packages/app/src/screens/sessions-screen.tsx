@@ -36,7 +36,17 @@ import { buildOpenProjectRoute } from "@/utils/host-routes";
 const SEARCH_DEBOUNCE_MS = 200;
 const LIST_KEYS = ["ArrowUp", "ArrowDown", "Enter"] as const;
 
-type SessionsFilter = "all" | "attention";
+type SessionsFilter = "all" | "attention" | "archived";
+
+/** Rows each filter keeps. History pages hold every chat, archived or not. */
+const HISTORY_FILTERS: Record<SessionsFilter, (agent: AggregatedAgent) => boolean> = {
+  // Also drop rows archived live while History is open.
+  all: (agent) => !agent.archivedAt,
+  attention: (agent) => !agent.archivedAt && agentNeedsAttention(agent),
+  // ponytail: filtered client-side over loaded pages; a page with no archived chat shows Load
+  // more instead of rows. Add a daemon archivedOnly filter if that gets tedious.
+  archived: (agent) => Boolean(agent.archivedAt),
+};
 
 const sessionsHostOptionTestID = (serverId: string) => `sessions-host-filter-item-${serverId}`;
 
@@ -105,10 +115,7 @@ function useLiveHistoryRows(input: {
     () => overlayLiveAgentState(agents, liveAgentsByServerId),
     [agents, liveAgentsByServerId],
   );
-  return useMemo(
-    () => (filter === "attention" ? liveAgents.filter(agentNeedsAttention) : liveAgents),
-    [filter, liveAgents],
-  );
+  return useMemo(() => liveAgents.filter(HISTORY_FILTERS[filter]), [filter, liveAgents]);
 }
 
 interface HistoryListKeyboard {
@@ -177,21 +184,55 @@ function useHistoryListKeyboard(input: {
   };
 }
 
-/** The "Needs you" filter came up empty while history itself has sessions. */
-function SessionsAttentionEmpty(input: {
+const FILTER_EMPTY_KEYS = {
+  all: "sessions.empty",
+  attention: "sessions.noAttention",
+  archived: "sessions.noArchived",
+} as const;
+
+/**
+ * A filter came up empty while history itself has sessions. Filters run over loaded pages, so
+ * while older pages remain this offers Load more instead of a dead end.
+ */
+function SessionsFilterEmpty(input: {
+  filter: SessionsFilter;
+  isSearching: boolean;
   isReady: boolean;
   loadedCount: number;
   visibleCount: number;
+  more: { hasMore: boolean; isLoadingMore: boolean; loadMore: () => void };
+  onClearSearch: () => void;
   onShowAll: () => void;
 }): ReactElement | null {
   const { t } = useTranslation();
   if (!input.isReady || input.loadedCount === 0 || input.visibleCount > 0) return null;
-  return (
-    <View style={styles.emptyContainer} testID="sessions-empty-attention">
-      <Text style={styles.emptyText}>{t("sessions.noAttention")}</Text>
+  const { hasMore, isLoadingMore, loadMore } = input.more;
+  let action: ReactElement | null = null;
+  if (hasMore) {
+    action = (
+      <Button variant="ghost" onPress={loadMore} disabled={isLoadingMore}>
+        {isLoadingMore ? "Loading..." : t("sessions.actions.loadMore")}
+      </Button>
+    );
+  } else if (input.isSearching) {
+    action = (
+      <Button variant="ghost" onPress={input.onClearSearch}>
+        {t("sessions.actions.clearSearch")}
+      </Button>
+    );
+  } else if (input.filter !== "all") {
+    action = (
       <Button variant="ghost" onPress={input.onShowAll}>
         {t("sessions.filters.all")}
       </Button>
+    );
+  }
+  return (
+    <View style={styles.emptyContainer} testID={`sessions-empty-${input.filter}`}>
+      <Text style={styles.emptyText}>
+        {input.isSearching ? t("sessions.noMatches") : t(FILTER_EMPTY_KEYS[input.filter])}
+      </Text>
+      {action}
     </View>
   );
 }
@@ -275,6 +316,11 @@ function SessionsScreenContent() {
         label: t("sessions.filters.attention"),
         testID: "sessions-filter-attention",
       },
+      {
+        value: "archived" as const,
+        label: t("sessions.filters.archived"),
+        testID: "sessions-filter-archived",
+      },
     ],
     [t],
   );
@@ -285,6 +331,10 @@ function SessionsScreenContent() {
 
   const handleClearSearch = useCallback(() => setSearchInput(""), []);
   const handleShowAll = useCallback(() => setFilter("all"), []);
+  const filterMore = useMemo(
+    () => ({ hasMore, isLoadingMore, loadMore }),
+    [hasMore, isLoadingMore, loadMore],
+  );
 
   const listFooterComponent = useMemo(() => {
     // COMPAT(historyPagination): old daemons return a truncated relevance page.
@@ -357,7 +407,11 @@ function SessionsScreenContent() {
           </Button>
         </View>
       ) : null}
-      <SessionsAttentionEmpty
+      <SessionsFilterEmpty
+        filter={filter}
+        isSearching={isSearching}
+        more={filterMore}
+        onClearSearch={handleClearSearch}
         isReady={!isInitialLoad && !showLoadError}
         loadedCount={agents.length}
         visibleCount={visibleAgents.length}

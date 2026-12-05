@@ -334,9 +334,11 @@ export const ar: TranslationResources = {
     hostLoadFailed: "{{host}}: تعذر تحميل السجل",
     searchPlaceholder: "البحث في السجل",
     noAttention: "لا شيء يحتاجك الآن",
+    noArchived: "لا توجد محادثات مؤرشفة",
     filters: {
       all: "الكل",
       attention: "يحتاجك",
+      archived: "مؤرشفة",
     },
     actions: {
       loadMore: "تحميل المزيد",

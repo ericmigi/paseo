@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, expect } from "../support/fixtures";
-import { openSessions } from "../support/helpers/archive-tab";
+import { openArchivedSessions } from "../support/helpers/archive-tab";
 import {
   assertChatTranscript,
   cleanupRewindFlow,
@@ -79,7 +79,7 @@ test.describe("archived Codex agent recovery", () => {
 
       await page.reload();
       await waitForSidebarHydration(page);
-      await openSessions(page);
+      await openArchivedSessions(page);
       await page.getByTestId(`agent-row-${getServerId()}-${handle.agentId}`).click();
 
       await expect(

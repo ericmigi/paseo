@@ -338,9 +338,11 @@ export const ru: TranslationResources = {
     hostLoadFailed: "{{host}}: не удалось загрузить историю",
     searchPlaceholder: "Поиск по истории",
     noAttention: "Сейчас ничего не ждёт вас",
+    noArchived: "Нет архивных чатов",
     filters: {
       all: "Все",
       attention: "Ждут вас",
+      archived: "Архив",
     },
     actions: {
       loadMore: "Загрузить ещё",

@@ -339,9 +339,11 @@ export const ja: TranslationResources = {
     hostLoadFailed: "{{host}}: 履歴を読み込めませんでした",
     searchPlaceholder: "履歴を検索",
     noAttention: "対応が必要なものはありません",
+    noArchived: "アーカイブ済みのチャットはありません",
     filters: {
       all: "すべて",
       attention: "要対応",
+      archived: "アーカイブ済み",
     },
     actions: {
       loadMore: "さらに読み込む",

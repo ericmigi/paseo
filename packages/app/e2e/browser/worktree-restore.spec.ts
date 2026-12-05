@@ -22,6 +22,7 @@ import {
   createIdleAgent,
   expectSessionRowNotArchived,
   fetchAgentArchivedAt,
+  openArchivedSessions,
   openSessions,
 } from "../support/helpers/archive-tab";
 import {
@@ -311,7 +312,7 @@ test.describe("Worktree restore", () => {
 
     await gotoAppShell(page);
     await waitForSidebarHydration(page);
-    await openSessions(page);
+    await openArchivedSessions(page);
     await page.getByTestId(`agent-row-${getServerId()}-${firstAgent.id}`).click();
 
     await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible({
@@ -389,7 +390,7 @@ test.describe("Worktree restore", () => {
 
     await gotoAppShell(page);
     await waitForSidebarHydration(page);
-    await openSessions(page);
+    await openArchivedSessions(page);
     await page.getByTestId(`agent-row-${getServerId()}-${agent.id}`).click();
     await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible();
     await expect(

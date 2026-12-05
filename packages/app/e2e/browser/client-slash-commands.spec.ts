@@ -12,7 +12,7 @@ import {
   expectSessionRowArchived,
   expectWorkspaceTabHidden,
   expectWorkspaceTabVisible,
-  openSessions,
+  openArchivedSessions,
 } from "../support/helpers/archive-tab";
 
 interface SlashCommandScenario {
@@ -96,7 +96,7 @@ async function expectOpenAgentWithInput(page: Page, agentId: string, text: strin
 }
 
 async function expectAgentArchivedInSessions(page: Page, title: string): Promise<void> {
-  await openSessions(page);
+  await openArchivedSessions(page);
   await expectSessionRowArchived(page, title);
 }
 

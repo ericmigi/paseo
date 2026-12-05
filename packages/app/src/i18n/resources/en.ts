@@ -333,9 +333,11 @@ export const en = {
     hostLoadFailed: "{{host}}: Could not load history",
     searchPlaceholder: "Search history",
     noAttention: "Nothing needs you right now",
+    noArchived: "No archived chats",
     filters: {
       all: "All",
       attention: "Needs you",
+      archived: "Archived",
     },
     actions: {
       loadMore: "Load more",

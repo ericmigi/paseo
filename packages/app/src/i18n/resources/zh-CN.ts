@@ -334,9 +334,11 @@ export const zhCN: TranslationResources = {
     hostLoadFailed: "{{host}}：无法加载历史",
     searchPlaceholder: "搜索历史",
     noAttention: "目前没有需要你处理的会话",
+    noArchived: "没有已归档的会话",
     filters: {
       all: "全部",
       attention: "需要你处理",
+      archived: "已归档",
     },
     actions: {
       loadMore: "加载更多",

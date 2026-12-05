@@ -12,7 +12,7 @@ import { gotoAppShell } from "../support/helpers/app";
 import {
   createMockIdleAgent,
   expectSessionRowArchived,
-  openSessions,
+  openArchivedSessions,
 } from "../support/helpers/archive-tab";
 import { buildCreateAgentPreferences, buildSeededHost } from "../support/helpers/daemon-registry";
 import {
@@ -135,7 +135,7 @@ test.describe("Worktree restore after daemon restart", () => {
     await seedBrowser(page);
     await gotoAppShell(page);
     await waitForSidebarHydration(page);
-    await openSessions(page);
+    await openArchivedSessions(page);
     await expectSessionRowArchived(page, agent.title);
 
     // KEY ASSERTION: reproduce the screenshot state. Right after the daemon

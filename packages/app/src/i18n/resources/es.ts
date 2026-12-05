@@ -339,9 +339,11 @@ export const es: TranslationResources = {
     hostLoadFailed: "{{host}}: No se pudo cargar el historial",
     searchPlaceholder: "Buscar en el historial",
     noAttention: "Nada te necesita ahora",
+    noArchived: "No hay chats archivados",
     filters: {
       all: "Todo",
       attention: "Te necesita",
+      archived: "Archivados",
     },
     actions: {
       loadMore: "Cargar más",

@@ -17,6 +17,7 @@ import {
   expectWorkspaceArchiveOutcome,
   expectWorkspaceTabHidden,
   fetchAgentArchivedAt,
+  openArchivedSessions,
   openSessions,
   openWorkspaceWithAgents,
   primeAdditionalPage,
@@ -73,7 +74,7 @@ test.describe("Archive tab reconciliation", () => {
       await closeActiveAgentWithShortcut(page, agent.agentId);
       await expect.poll(() => fetchAgentArchivedAt(agent.client, agent.agentId)).not.toBeNull();
       await page.reload();
-      await openSessions(page);
+      await openArchivedSessions(page);
       await expectSessionRowArchived(page, "Restore unsent draft");
       await clickSessionRow(page, "Restore unsent draft");
       await expectArchivedAgentFocused(page, agent.agentId);
@@ -174,7 +175,7 @@ test.describe("Archive tab reconciliation", () => {
     await archiveAgentFromDaemon(client, archived.id);
     const archivedAt = await fetchAgentArchivedAt(client, archived.id);
     expect(archivedAt).not.toBeNull();
-    await openSessions(page);
+    await openArchivedSessions(page);
     await expectSessionRowArchived(page, archived.title);
 
     await clickSessionRow(page, archived.title);

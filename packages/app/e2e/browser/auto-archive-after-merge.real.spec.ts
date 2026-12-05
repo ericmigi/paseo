@@ -4,7 +4,7 @@ import { gotoAppShell } from "../support/helpers/app";
 import {
   clickSessionRow,
   expectSessionRowArchived,
-  openSessions,
+  openArchivedSessions,
 } from "../support/helpers/archive-tab";
 import {
   cloneGithubRepoDefaultBranchOnly,
@@ -169,7 +169,7 @@ async function runScenarioCleanups(cleanups: Array<() => Promise<unknown>>): Pro
 async function openArchivedWorkspaceFromHistory(page: Page, agentTitle: string): Promise<void> {
   await gotoAppShell(page);
   await waitForSidebarHydration(page);
-  await openSessions(page);
+  await openArchivedSessions(page);
   await expectSessionRowArchived(page, agentTitle);
   await clickSessionRow(page, agentTitle);
   await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible({

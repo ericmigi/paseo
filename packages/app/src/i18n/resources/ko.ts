@@ -335,9 +335,11 @@ export const ko: TranslationResources = {
     hostLoadFailed: "{{host}}: 기록을 불러오지 못했습니다",
     searchPlaceholder: "기록 검색",
     noAttention: "지금 확인할 항목이 없습니다",
+    noArchived: "보관된 채팅이 없습니다",
     filters: {
       all: "전체",
       attention: "확인 필요",
+      archived: "보관됨",
     },
     actions: {
       loadMore: "더 불러오기",

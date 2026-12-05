@@ -13,7 +13,7 @@ import { expectWorkspaceAbsentFromSidebar } from "../support/helpers/sidebar";
 import {
   createMockIdleAgent,
   fetchAgentArchivedAt,
-  openSessions,
+  openArchivedSessions,
   openWorkspaceWithAgents,
 } from "../support/helpers/archive-tab";
 import { connectSeedClient } from "../support/helpers/seed-client";
@@ -381,7 +381,7 @@ test.describe("Workspace archive undo", () => {
 
       // Opening an agent that was already archived before the workspace archive still shows
       // the manual Unarchive callout rather than claiming it is unarchiving with the workspace.
-      await openSessions(page);
+      await openArchivedSessions(page);
       await page.getByTestId(`agent-row-${getServerId()}-${preArchivedAgent.id}`).click();
       await expect(page.getByTestId("agent-archived-callout")).toBeVisible();
       await expect(page.getByRole("button", { name: "Unarchive", exact: true })).toBeVisible();
@@ -515,7 +515,7 @@ test.describe("Workspace archive undo", () => {
       await clearIndexedDbDatabases(page);
       await page.reload();
       await waitForSidebarHydration(page);
-      await openSessions(page);
+      await openArchivedSessions(page);
       await page.getByTestId(`agent-row-${getServerId()}-${agent1.id}`).click();
       await expect(page.getByTestId("workspace-recovery-action")).toHaveText("Unarchive", {
         timeout: 30_000,
@@ -700,7 +700,7 @@ test.describe("Workspace archive undo", () => {
 
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
-      await openSessions(page);
+      await openArchivedSessions(page);
       await page.getByTestId(`agent-row-${getServerId()}-${agent1.id}`).click();
       const unarchiveBtn = page.getByRole("button", { name: "Unarchive", exact: true });
       await expect(unarchiveBtn).toBeVisible({ timeout: 30_000 });

@@ -262,6 +262,12 @@ export async function openSessions(page: Page): Promise<void> {
   });
 }
 
+/** History's All filter leaves archived chats out; the Archived filter shows only them. */
+export async function openArchivedSessions(page: Page): Promise<void> {
+  await openSessions(page);
+  await page.getByTestId("sessions-filter-archived").click();
+}
+
 const AGENT_ROW_SELECTOR = '[data-testid^="agent-row-"]';
 
 function getSessionRowByTitle(page: Page, title: string) {
@@ -320,5 +326,7 @@ export async function archiveAgentFromSessions(
     await archiveButton.click();
   }
 
+  await expect(getSessionRowByTitle(page, input.title)).toBeHidden({ timeout: 30_000 });
+  await page.getByTestId("sessions-filter-archived").click();
   await expectSessionRowArchived(page, input.title);
 }
