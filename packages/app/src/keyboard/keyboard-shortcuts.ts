@@ -1,3 +1,4 @@
+import { isNative } from "@/constants/platform";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import type {
   KeyboardActionId,
@@ -71,6 +72,8 @@ interface ShortcutWhen {
   mac?: boolean;
   /** Desktop keyboard conventions on Electron/native; browser conventions otherwise. */
   desktopBindings?: boolean;
+  /** false = off in the iOS/Android app, for a combo the OS keeps (iPadOS takes Cmd+H). */
+  native?: false;
   /** false = disabled when a text-editing surface is focused */
   editable?: false;
   /** false = disabled when terminal is focused */
@@ -157,6 +160,7 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
   general: [
     "toggle-command-center",
     "search-files",
+    "toggle-history",
     "show-shortcuts",
     "toggle-settings",
     "cycle-theme",
@@ -247,6 +251,7 @@ const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
   "toggle-right-sidebar": "settings.shortcuts.help.toggleRightSidebar",
   "toggle-both-sidebars": "settings.shortcuts.help.toggleBothSidebars",
   "toggle-settings": "settings.shortcuts.help.toggleSettings",
+  "toggle-history": "settings.shortcuts.help.toggleHistory",
   "toggle-focus": "settings.shortcuts.help.toggleFocusMode",
   "cycle-theme": "settings.shortcuts.help.cycleTheme",
   "focus-message-input": "settings.shortcuts.help.focusMessageInput",
@@ -1127,6 +1132,32 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     },
   },
 
+  // --- History toggle ---
+  // Desktop app only on Mac: the desktop menu's Hide item gives up Cmd+H for it, while a Mac
+  // browser and iPadOS keep Cmd+H for themselves. There History is one tap in the sidebar.
+  {
+    id: "history-toggle-cmd-h-mac",
+    action: "history.toggle",
+    combo: "Cmd+H",
+    when: { mac: true, desktopBindings: true, native: false, commandCenter: false },
+    help: {
+      id: "toggle-history",
+      section: "general",
+      label: "Toggle history",
+    },
+  },
+  {
+    id: "history-toggle-ctrl-h-non-mac",
+    action: "history.toggle",
+    combo: "Ctrl+H",
+    when: { mac: false, commandCenter: false, terminal: false },
+    help: {
+      id: "toggle-history",
+      section: "general",
+      label: "Toggle history",
+    },
+  },
+
   // --- Focus mode ---
   {
     id: "view-toggle-focus-cmd-shift-f-mac",
@@ -1500,6 +1531,7 @@ export function matchesKeyboardShortcutContext(
   if (when.mac !== undefined && when.mac !== context.isMac) return false;
   if (when.desktopBindings !== undefined && when.desktopBindings !== context.usesDesktopBindings)
     return false;
+  if (when.native === false && isNative) return false;
   if (
     when.editable === false &&
     (context.focusScope === "message-input" || context.focusScope === "editable")
@@ -1566,6 +1598,7 @@ function helpMatchesPlatform(
   if (when?.mac !== undefined && when.mac !== context.isMac) return false;
   if (when?.desktopBindings !== undefined && when.desktopBindings !== context.usesDesktopBindings)
     return false;
+  if (when?.native === false && isNative) return false;
   return true;
 }
 

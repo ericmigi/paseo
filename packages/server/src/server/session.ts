@@ -54,6 +54,7 @@ import { basename, join, resolve, sep } from "path";
 import { homedir } from "node:os";
 import { CLIENT_CAPS, type ClientCapability } from "@getpaseo/protocol/client-capabilities";
 import { formatPluginSourceReference } from "@getpaseo/protocol/plugin-source-reference";
+import { buildNotificationPreview } from "@getpaseo/protocol/agent-attention-notification";
 import {
   AgentQueueCollection,
   serializeAgentStreamEvent,
@@ -96,6 +97,7 @@ import type { SpeechToTextProvider, TextToSpeechProvider } from "./speech/speech
 import type { TurnDetectionProvider } from "./speech/turn-detection-provider.js";
 import {
   buildConfigOverrides,
+  extractActivity,
   isStoredAgentProviderAvailable,
   resolveStoredAgentUpdatedAt,
   toAgentPersistenceHandle,
@@ -422,7 +424,31 @@ function abandonAgentDeleteIfSupported(agentStorage: AgentStorage, agentId: stri
   }
 }
 
-const FETCH_AGENTS_SORT_KEYS = ["status_priority", "created_at", "updated_at", "title"] as const;
+// ponytail: one short string per agent ever shown in History, never evicted. Only agents untouched
+// since this daemon started land here; a finished turn stores its own preview on the agent.
+// Keyed per AgentManager (sessions share one, tests make many) and checked against the agent's
+// `updatedAt`, so a stale preview is reread.
+const historyPreviewCache = new WeakMap<
+  AgentManager,
+  Map<string, { updatedAt: string; preview: string | null }>
+>();
+
+function historyPreviewsFor(agentManager: AgentManager) {
+  let cache = historyPreviewCache.get(agentManager);
+  if (!cache) {
+    cache = new Map();
+    historyPreviewCache.set(agentManager, cache);
+  }
+  return cache;
+}
+
+const FETCH_AGENTS_SORT_KEYS = [
+  "status_priority",
+  "created_at",
+  "updated_at",
+  "last_activity",
+  "title",
+] as const;
 
 export function resolveWaitForFinishError(options: {
   status: "permission" | "error" | "idle";
@@ -5489,6 +5515,7 @@ export class Session {
           {
             workspaceId: matched?.record.workspaceId,
             internal: matched?.record.internal,
+            ...(matched ? extractActivity(matched.record) : {}),
             approveProjectResources: true,
           },
           { purpose: "interactive" },
@@ -6631,6 +6658,8 @@ export class Session {
           return Date.parse(agent.createdAt);
         case "updated_at":
           return Date.parse(agent.updatedAt);
+        case "last_activity":
+          return Date.parse(agent.lastActivityAt ?? agent.updatedAt);
         case "title":
           return agent.title?.toLocaleLowerCase() ?? "";
       }
@@ -7579,11 +7608,13 @@ export class Session {
         request,
         this.resolveBackgroundVisibility(request.filter?.includeBackground),
       );
+      const entries = await this.fillMissingPreviews(payload.entries);
       this.emit({
         type: "fetch_agent_history_response",
         payload: {
           requestId: request.requestId,
           ...payload,
+          entries,
         },
       });
     } catch (error) {
@@ -7600,6 +7631,43 @@ export class Session {
         },
       });
     }
+  }
+
+  /**
+   * Agents store their preview when a turn ends. Records from before that have none, so History
+   * reads those once from the timeline and keeps the result for the life of the daemon. Reads run
+   * one at a time with a yield between them, so a page of old agents never blocks the event loop.
+   */
+  private async fillMissingPreviews(
+    entries: FetchAgentsResponseEntry[],
+  ): Promise<FetchAgentsResponseEntry[]> {
+    const cache = historyPreviewsFor(this.agentManager);
+    const filled: FetchAgentsResponseEntry[] = [];
+    for (const entry of entries) {
+      if (entry.agent.lastMessagePreview !== undefined) {
+        filled.push(entry);
+        continue;
+      }
+      const cached = cache.get(entry.agent.id);
+      let preview = cached?.updatedAt === entry.agent.updatedAt ? cached.preview : undefined;
+      if (preview === undefined) {
+        await new Promise<void>((done) => setImmediate(done));
+        try {
+          preview = buildNotificationPreview(
+            await this.agentManager.getLastAssistantMessage(entry.agent.id),
+          );
+        } catch (error) {
+          this.sessionLogger.debug(
+            { err: error, agentId: entry.agent.id },
+            "history_preview_failed",
+          );
+          preview = null;
+        }
+        cache.set(entry.agent.id, { updatedAt: entry.agent.updatedAt, preview });
+      }
+      filled.push({ ...entry, agent: { ...entry.agent, lastMessagePreview: preview } });
+    }
+    return filled;
   }
 
   private async handleFetchRecentProviderSessions(

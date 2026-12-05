@@ -47,6 +47,7 @@ export type KeyboardActionId =
   | "sidebar.toggle.right"
   | "sidebar.toggle.both"
   | "settings.toggle"
+  | "history.toggle"
   | "command-center.toggle"
   | "command-center.files"
   | "shortcuts.dialog.toggle"

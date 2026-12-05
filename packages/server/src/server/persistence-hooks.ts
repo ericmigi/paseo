@@ -132,10 +132,23 @@ export function resolveStoredAgentUpdatedAt(record: StoredAgentRecord): string {
   return timestamps[0].raw;
 }
 
+/** Activity a reloaded agent keeps: its last prompt or reply, and the stored reply preview. */
+export function extractActivity(record: StoredAgentRecord): {
+  lastActivityAt: Date;
+  lastMessagePreview?: string | null;
+} {
+  return {
+    lastActivityAt: new Date(record.lastActivityAt ?? record.updatedAt),
+    lastMessagePreview: record.lastMessagePreview,
+  };
+}
+
 export function extractTimestamps(record: StoredAgentRecord): {
   createdAt: Date;
   updatedAt: Date;
   lastUserMessageAt: Date | null;
+  lastActivityAt: Date;
+  lastMessagePreview?: string | null;
   labels?: Record<string, string>;
   metadata?: StoredAgentRecord["metadata"];
   workspaceId?: string;
@@ -147,6 +160,7 @@ export function extractTimestamps(record: StoredAgentRecord): {
     createdAt: new Date(record.createdAt),
     updatedAt: new Date(resolveStoredAgentUpdatedAt(record)),
     lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
+    ...extractActivity(record),
     labels: record.labels,
     metadata: record.metadata,
     workspaceId: record.workspaceId,

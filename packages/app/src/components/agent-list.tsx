@@ -9,7 +9,7 @@ import {
   type PressableStateCallbackType,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCallback, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -25,6 +25,8 @@ import { HighlightedText } from "@/components/ui/highlighted-text";
 import { ArchivedBadge } from "@/components/archived-badge";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { findHighlightRanges } from "@/components/ui/highlighted-text-segments";
+import { StatusIcon } from "@/components/status-icon";
+import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
 
 interface AgentListProps {
   agents: AggregatedAgent[];
@@ -37,6 +39,8 @@ interface AgentListProps {
   showAttentionIndicator?: boolean;
   showHostColumn?: boolean;
   search?: string;
+  /** Bump to scroll the selected row into view; selection changes alone never scroll. */
+  scrollToSelectedRequest?: number;
 }
 
 type DateSectionKey = "today" | "yesterday" | "thisWeek" | "thisMonth" | "older";
@@ -183,7 +187,6 @@ function SessionRow({
   const projectName = agent.projectPlacement?.projectName ?? "";
   const branch = agent.projectPlacement?.checkout.currentBranch ?? "";
   const workspaceName = agent.projectPlacement?.workspaceName ?? "";
-  const ProviderIcon = useProviderIcon(agent.provider, agent.serverId);
   const pendingPermissionCount = agent.pendingPermissionCount ?? 0;
   const ranges = useMemo(
     () => ({
@@ -214,9 +217,12 @@ function SessionRow({
 
   const agentTitle = (
     <View style={styles.agentTitleRow}>
-      <View style={styles.providerIconWrap}>
-        <ProviderIcon size={theme.iconSize.sm} color={theme.colors.foregroundMuted} />
-      </View>
+      <SessionRowIcon
+        agent={agent}
+        isSelected={isSelected}
+        size={theme.iconSize.sm}
+        color={theme.colors.foregroundMuted}
+      />
       <HighlightedText
         text={agent.title || t("agentList.fallbackTitle")}
         ranges={ranges.title}
@@ -286,6 +292,7 @@ function SessionRow({
             ) : null}
           </View>
         ) : null}
+        <SessionRowPreview agent={agent} />
       </View>
       {!isMobile ? (
         <View style={styles.rowColumns}>
@@ -320,6 +327,54 @@ function SessionRow({
   );
 }
 
+function deriveRowStatusBucket(agent: AggregatedAgent) {
+  return deriveSidebarStateBucket({
+    status: agent.status,
+    backgroundWork: agent.backgroundWork,
+    pendingPermissionCount: agent.pendingPermissionCount ?? 0,
+    requiresAttention: agent.requiresAttention ?? false,
+    attentionReason: agent.attentionReason ?? null,
+  });
+}
+
+function SessionRowIcon({
+  agent,
+  isSelected,
+  size,
+  color,
+}: {
+  agent: AggregatedAgent;
+  isSelected: boolean;
+  size: number;
+  color: string;
+}) {
+  const ProviderIcon = useProviderIcon(agent.provider, agent.serverId);
+  return (
+    <View style={styles.providerIconWrap}>
+      <StatusIcon
+        statusBucket={deriveRowStatusBucket(agent)}
+        size={size}
+        backdrop={isSelected ? "surface2" : "surface0"}
+      >
+        <ProviderIcon size={size} color={color} />
+      </StatusIcon>
+    </View>
+  );
+}
+
+function SessionRowPreview({ agent }: { agent: AggregatedAgent }) {
+  if (!agent.lastMessagePreview) return null;
+  return (
+    <Text
+      style={styles.preview}
+      numberOfLines={2}
+      testID={`agent-row-preview-${agent.serverId}-${agent.id}`}
+    >
+      {agent.lastMessagePreview}
+    </Text>
+  );
+}
+
 function AgentActivityTime({ date, isMobile }: { date: Date; isMobile: boolean }) {
   const label = useTimeAgo(date);
   return (
@@ -339,6 +394,7 @@ export function AgentList({
   showAttentionIndicator = true,
   showHostColumn = false,
   search,
+  scrollToSelectedRequest = 0,
 }: AgentListProps) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
@@ -464,6 +520,26 @@ export function AgentList({
 
   const keyExtractor = useCallback((item: FlatListItem) => item.key, []);
 
+  // Keep a keyboard-moved selection on screen.
+  const listRef = useRef<FlatList<FlatListItem>>(null);
+  const latestSelectionRef = useRef({ selectedAgentId, flatItems });
+  latestSelectionRef.current = { selectedAgentId, flatItems };
+  useEffect(() => {
+    if (scrollToSelectedRequest === 0) return;
+    const { selectedAgentId: key, flatItems: items } = latestSelectionRef.current;
+    const index = items.findIndex((item) => item.key === key);
+    if (index >= 0) listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+  }, [scrollToSelectedRequest]);
+  const handleScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      listRef.current?.scrollToOffset({
+        offset: info.index * info.averageItemLength,
+        animated: true,
+      });
+    },
+    [],
+  );
+
   const refreshColors = useMemo(
     () => [theme.colors.foregroundMuted],
     [theme.colors.foregroundMuted],
@@ -493,7 +569,9 @@ export function AgentList({
   return (
     <>
       <FlatList
+        ref={listRef}
         data={flatItems}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
         style={styles.list}
         contentContainerStyle={styles.listContent}
         keyExtractor={keyExtractor}
@@ -636,6 +714,11 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     fontSize: theme.fontSize.base,
     fontWeight: "400",
+    color: theme.colors.foregroundMuted,
+  },
+  preview: {
+    marginTop: 2,
+    fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
   },
   sessionMetaText: {

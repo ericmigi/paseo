@@ -334,6 +334,11 @@ export const ko: TranslationResources = {
     tooManyMatches: "일치 항목이 너무 많습니다 — 검색 범위를 좁히세요",
     hostLoadFailed: "{{host}}: 기록을 불러오지 못했습니다",
     searchPlaceholder: "기록 검색",
+    noAttention: "지금 확인할 항목이 없습니다",
+    filters: {
+      all: "전체",
+      attention: "확인 필요",
+    },
     actions: {
       loadMore: "더 불러오기",
       clearSearch: "검색 지우기",
@@ -3218,6 +3223,7 @@ export const ko: TranslationResources = {
         toggleRightSidebar: "사이드 패널 토글",
         toggleBothSidebars: "양쪽 사이드바 토글",
         toggleSettings: "설정 토글",
+        toggleHistory: "기록 토글",
         toggleFocusMode: "집중 모드 토글",
         cycleTheme: "테마 순환",
         focusMessageInput: "메시지 입력란에 포커스",

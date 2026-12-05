@@ -127,6 +127,7 @@ test("resuming a stored agent keeps its unread flag and its last-activity time",
       ...stored,
       updatedAt: markedUnread,
       lastActivityAt: lastActive,
+      lastMessagePreview: "All tests pass",
       requiresAttention: true,
       attentionReason: "finished",
       attentionTimestamp: lastActive,
@@ -142,7 +143,9 @@ test("resuming a stored agent keeps its unread flag and its last-activity time",
     expect(resumed?.requiresAttention).toBe(true);
     expect(resumed?.attentionReason).toBe("finished");
     expect(resumed?.updatedAt).toBe(markedUnread);
-    expect(resumed?.lastActivityAt).toBe(markedUnread);
+    // History sorts by activity and shows the last reply; reloading keeps both.
+    expect(resumed?.lastActivityAt).toBe(lastActive);
+    expect(resumed?.lastMessagePreview).toBe("All tests pass");
     expect(manager.getAgent(agentId)?.attention.requiresAttention).toBe(true);
     expect(manager.getAgent(agentId)?.updatedAt.toISOString()).toBe(markedUnread);
   } finally {

@@ -133,6 +133,7 @@ const SidebarNewWorkspaceRow = memo(function SidebarNewWorkspaceRow({
 function SidebarHistoryRow({ onBeforeNavigate }: SidebarNavRowProps) {
   const { t } = useTranslation();
   const pathname = usePathname();
+  const shortcutKeys = useShortcutKeys(builtinSidebarNavShortcutAction("history"));
   const handlePress = useCallback(() => {
     onBeforeNavigate?.();
     router.push(buildSessionsRoute());
@@ -146,6 +147,7 @@ function SidebarHistoryRow({ onBeforeNavigate }: SidebarNavRowProps) {
       isActive={pathname.includes("/sessions")}
       testID="sidebar-sessions"
       variant="compact"
+      shortcutKeys={shortcutKeys}
     />
   );
 }

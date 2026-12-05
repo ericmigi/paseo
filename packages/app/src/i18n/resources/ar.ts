@@ -333,6 +333,11 @@ export const ar: TranslationResources = {
     tooManyMatches: "نتائج كثيرة جدًا — ضيّق نطاق البحث",
     hostLoadFailed: "{{host}}: تعذر تحميل السجل",
     searchPlaceholder: "البحث في السجل",
+    noAttention: "لا شيء يحتاجك الآن",
+    filters: {
+      all: "الكل",
+      attention: "يحتاجك",
+    },
     actions: {
       loadMore: "تحميل المزيد",
       clearSearch: "مسح البحث",
@@ -3235,6 +3240,7 @@ export const ar: TranslationResources = {
         toggleRightSidebar: "تبديل اللوحة الجانبية",
         toggleBothSidebars: "تبديل كلا الشريطين الجانبيين",
         toggleSettings: "تبديل الإعدادات",
+        toggleHistory: "تبديل السجل",
         toggleFocusMode: "تبديل وضع التركيز",
         cycleTheme: "موضوع الدورة",
         focusMessageInput: "التركيز على إدخال الرسالة",

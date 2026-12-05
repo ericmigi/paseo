@@ -358,6 +358,22 @@ describe("routeKeyboardShortcut — settings.toggle", () => {
   });
 });
 
+describe("routeKeyboardShortcut — history.toggle", () => {
+  it("opens history, then returns to the last workspace on desktop", () => {
+    const route = (pathname: string, isMobile = false) =>
+      routeKeyboardShortcut(
+        { action: "history.toggle", payload: null },
+        makeCtx({ pathname, isMobile }),
+      );
+    expect(route("/h/srv/workspace/ws-2")).toEqual<ShortcutAction>({
+      kind: "router-push",
+      route: "/sessions",
+    });
+    expect(route("/sessions")).toEqual<ShortcutAction>({ kind: "navigate-last-workspace" });
+    expect(route("/sessions", true)).toEqual<ShortcutAction>({ kind: "router-back" });
+  });
+});
+
 describe("routeKeyboardShortcut — callbacks and pickers", () => {
   it.each([
     ["sidebar.toggle.left", "toggle-agent-list"],

@@ -30,6 +30,7 @@ import {
 } from "@getpaseo/protocol/agent-labels";
 import type { Logger } from "pino";
 import type { ToolPolicy } from "@getpaseo/protocol/agent-types";
+import { buildNotificationPreview } from "@getpaseo/protocol/agent-attention-notification";
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
 import { z } from "zod";
 import type { TerminalManager } from "../../terminal/terminal-manager.js";
@@ -164,7 +165,7 @@ import {
   type DaemonBackgroundWorkKey,
 } from "./background-work/index.js";
 import { withTimeout } from "../../utils/promise-timeout.js";
-import { buildSessionConfig, extractAttention } from "../persistence-hooks.js";
+import { buildSessionConfig, extractActivity, extractAttention } from "../persistence-hooks.js";
 
 const RELOAD_SESSION_CLOSE_TIMEOUT_MS = 3_000;
 const INTERRUPT_SESSION_TIMEOUT_MS = 15_000;
@@ -320,6 +321,8 @@ interface ResumeAgentOptions {
   createdAt?: Date;
   updatedAt?: Date;
   lastUserMessageAt?: Date | null;
+  lastActivityAt?: Date;
+  lastMessagePreview?: string | null;
   labels?: Record<string, string>;
   metadata?: AgentMetadata;
   workspaceId?: string;
@@ -717,6 +720,13 @@ interface ManagedAgentBase {
   pendingReplacement: boolean;
   persistence: AgentPersistenceHandle | null;
   lastUserMessageAt: Date | null;
+  /**
+   * Last prompt or reply. Unlike `updatedAt`, renames and other metadata do not move it.
+   * Projections fall back to `updatedAt` when it is missing.
+   */
+  lastActivityAt?: Date;
+  /** Plain-text preview of the newest reply, refreshed when a turn ends. Undefined: not read yet. */
+  lastMessagePreview?: string | null;
   activeTurnId: string | null;
   activeTurnStartedAt: Date | null;
   lastUsage?: AgentUsage;
@@ -1129,6 +1139,8 @@ function toResumeOptionsFromStored(storedRecord: StoredAgentRecord) {
     lastUserMessageAt: storedRecord.lastUserMessageAt
       ? new Date(storedRecord.lastUserMessageAt)
       : null,
+    lastActivityAt: new Date(storedRecord.lastActivityAt ?? storedRecord.updatedAt),
+    lastMessagePreview: storedRecord.lastMessagePreview,
     labels: storedRecord.labels,
     metadata: storedRecord.metadata,
     workspaceId: storedRecord.workspaceId,
@@ -1187,6 +1199,8 @@ function extractSwitchSourceFromLive(
     launchEnv: live.launchEnv,
     createdAt: live.createdAt,
     lastUserMessageAt: live.lastUserMessageAt,
+    lastActivityAt: live.lastActivityAt,
+    lastMessagePreview: live.lastMessagePreview,
     baseConfig: live.config as Partial<AgentSessionConfig>,
     internal: Boolean(live.internal || storedRecord?.internal),
     titleCandidate: live.config.title ?? storedRecord?.title ?? undefined,
@@ -1212,6 +1226,8 @@ function extractSwitchSourceFromStored(storedRecord: StoredAgentRecord) {
     lastUserMessageAt: storedRecord.lastUserMessageAt
       ? new Date(storedRecord.lastUserMessageAt)
       : null,
+    lastActivityAt: new Date(storedRecord.lastActivityAt ?? storedRecord.updatedAt),
+    lastMessagePreview: storedRecord.lastMessagePreview,
     baseConfig: storedRecord.config ?? undefined,
     internal: Boolean(storedRecord.internal),
     titleCandidate: storedRecord.title ?? undefined,
@@ -2315,6 +2331,7 @@ export class AgentManager {
         ? {
             metadata: record.metadata,
             attention: extractAttention(record),
+            ...extractActivity(record),
             // Shown until the reopened session reports its own.
             sessionMetrics: record.sessionMetrics,
           }
@@ -2958,6 +2975,8 @@ export class AgentManager {
         createdAt: source.createdAt,
         updatedAt: new Date(),
         lastUserMessageAt: source.lastUserMessageAt,
+        lastActivityAt: source.lastActivityAt,
+        lastMessagePreview: source.lastMessagePreview,
         initialTitle: source.persistedTitle,
         previousSessions,
         restoring: true,
@@ -3139,6 +3158,8 @@ export class AgentManager {
         createdAt: existing.createdAt,
         updatedAt: existing.updatedAt,
         lastUserMessageAt: existing.lastUserMessageAt,
+        lastActivityAt: existing.lastActivityAt,
+        lastMessagePreview: existing.lastMessagePreview,
         lastUsage: preservedLastUsage,
         sessionMetrics: preservedSessionMetrics,
         lastError: preservedLastError,
@@ -3211,8 +3232,9 @@ export class AgentManager {
       if (history.sessionMetrics !== undefined) {
         agent.sessionMetrics = history.sessionMetrics;
       }
-      this.touchUpdatedAt(agent);
+      agent.lastActivityAt = this.touchUpdatedAt(agent);
       this.emitState(agent);
+      this.refreshLastMessagePreview(agent);
       return { kind: "appended" };
     });
   }
@@ -3740,6 +3762,8 @@ export class AgentManager {
         unsubscribeSession: null,
         persistence: record.persistence ?? null,
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
+        lastActivityAt: new Date(record.lastActivityAt ?? record.updatedAt),
+        lastMessagePreview: record.lastMessagePreview,
         lastUsage: undefined,
         sessionMetrics: record.sessionMetrics,
         lastError: record.lastError ?? undefined,
@@ -5059,9 +5083,30 @@ export class AgentManager {
       "agent.manager.finalize",
     );
     if (!shouldHoldBusyForReplacement) {
-      this.touchUpdatedAt(mutableAgent);
+      mutableAgent.lastActivityAt = this.touchUpdatedAt(mutableAgent);
       this.emitState(mutableAgent);
+      this.refreshLastMessagePreview(mutableAgent);
     }
+  }
+
+  /**
+   * Stores the newest reply's preview on the agent, so lists show it without reading timelines.
+   * The timeline queue runs this after the turn's pending writes.
+   */
+  private refreshLastMessagePreview(agent: ManagedAgent): void {
+    void this.getLastAssistantMessage(agent.id)
+      .then((text) => {
+        const preview = buildNotificationPreview(text);
+        if (this.agents.get(agent.id) !== agent) return;
+        // Clients read a missing preview as none, so undefined to null is no news.
+        const changed = preview !== (agent.lastMessagePreview ?? null);
+        agent.lastMessagePreview = preview;
+        if (changed) this.emitState(agent);
+        return;
+      })
+      .catch((error: unknown) => {
+        this.logger.debug({ err: error, agentId: agent.id }, "agent.manager.preview_failed");
+      });
   }
 
   private openActiveTurn(agent: ActiveManagedAgent, turnId: string, startedAt: Date): void {
@@ -5789,6 +5834,8 @@ export class AgentManager {
         "Failed to publish committed rewind",
       );
     }
+    // The rewound reply may no longer be the newest one.
+    this.refreshLastMessagePreview(agent);
   }
 
   private async persistRewoundSession(agent: ActiveManagedAgent): Promise<void> {
@@ -6167,6 +6214,8 @@ export class AgentManager {
       createdAt?: Date;
       updatedAt?: Date;
       lastUserMessageAt?: Date | null;
+      lastActivityAt?: Date;
+      lastMessagePreview?: string | null;
       labels?: Record<string, string>;
       metadata?: AgentMetadata;
       providerHistory?: readonly TimelineEntry[];
@@ -6496,6 +6545,8 @@ export class AgentManager {
           createdAt?: Date;
           updatedAt?: Date;
           lastUserMessageAt?: Date | null;
+          lastActivityAt?: Date;
+          lastMessagePreview?: string | null;
           labels?: Record<string, string>;
           metadata?: AgentMetadata;
           lastUsage?: AgentUsage;
@@ -6543,6 +6594,7 @@ export class AgentManager {
         config,
       ),
       lastUserMessageAt: options?.lastUserMessageAt ?? null,
+      ...carriedActivity(options, now),
       lastUsage: options?.lastUsage,
       sessionMetrics: options?.sessionMetrics,
       lastError: options?.lastError,
@@ -6966,7 +7018,9 @@ export class AgentManager {
           this.finalizeForegroundTurn(agent, eventTurnId);
         } else if (terminalDisposition !== "stale" && !agent.activeForegroundTurnId) {
           // Publish autonomous readiness only after the tracked run has settled.
+          agent.lastActivityAt = this.touchUpdatedAt(agent);
           this.emitState(agent);
+          this.refreshLastMessagePreview(agent);
         }
       }
 
@@ -7223,6 +7277,7 @@ export class AgentManager {
       await this.recordAndDispatchTimelineItem(agent.id, item, event.provider, event.turnId);
       if (item.type === "user_message") {
         agent.lastUserMessageAt = new Date();
+        agent.lastActivityAt = agent.lastUserMessageAt;
         this.emitState(agent);
       }
       flags.shouldNotifyWaiters = true;
@@ -7688,7 +7743,10 @@ export class AgentManager {
       ...(options?.rejected ? { rejected: true } : {}),
       onRecorded: () => {
         this.touchUpdatedAt(agent);
-        if (item.type === "user_message") agent.lastUserMessageAt = new Date();
+        if (item.type === "user_message") {
+          agent.lastUserMessageAt = new Date();
+          agent.lastActivityAt = agent.lastUserMessageAt;
+        }
       },
     });
   }
@@ -8489,4 +8547,17 @@ function withTurnMetrics(params: {
     : (agent.runtimeInfo?.model ?? agent.config.model);
   const metrics = withModelMetric(sanitizeAgentMetrics(reported), model);
   return metrics.length === 0 ? event : { ...event, metrics };
+}
+
+/** Activity a re-registered agent keeps; a new agent's activity starts when it is created. */
+function carriedActivity(
+  options:
+    | { createdAt?: Date; lastActivityAt?: Date; lastMessagePreview?: string | null }
+    | undefined,
+  now: Date,
+): { lastActivityAt: Date; lastMessagePreview?: string | null } {
+  return {
+    lastActivityAt: options?.lastActivityAt ?? options?.createdAt ?? now,
+    lastMessagePreview: options?.lastMessagePreview,
+  };
 }

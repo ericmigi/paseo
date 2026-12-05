@@ -332,6 +332,11 @@ export const en = {
     tooManyMatches: "Too many matches — narrow your search",
     hostLoadFailed: "{{host}}: Could not load history",
     searchPlaceholder: "Search history",
+    noAttention: "Nothing needs you right now",
+    filters: {
+      all: "All",
+      attention: "Needs you",
+    },
     actions: {
       loadMore: "Load more",
       clearSearch: "Clear search",
@@ -3352,6 +3357,7 @@ export const en = {
         toggleRightSidebar: "Toggle Explorer sidebar",
         toggleBothSidebars: "Toggle both sidebars",
         toggleSettings: "Toggle settings",
+        toggleHistory: "Toggle history",
         toggleFocusMode: "Toggle focus mode",
         cycleTheme: "Cycle theme",
         focusMessageInput: "Focus message input",

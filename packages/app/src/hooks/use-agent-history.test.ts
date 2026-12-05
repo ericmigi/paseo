@@ -13,8 +13,13 @@ import { allAgentHistoryQueryKey } from "./agent-history-query-key";
   }
 ).__DEV__ = false;
 
-const { fetchAgentHistoryBatch, fetchAgentHistoryPage, collectAgentHistoryHostErrors } =
-  await import("./use-agent-history");
+const {
+  fetchAgentHistoryBatch,
+  fetchAgentHistoryPage,
+  collectAgentHistoryHostErrors,
+  overlayLiveAgentState,
+  agentNeedsAttention,
+} = await import("./use-agent-history");
 
 type FetchAgentHistory = DaemonClient["fetchAgentHistory"];
 type FetchAgentHistoryResult = Awaited<ReturnType<FetchAgentHistory>>;
@@ -76,6 +81,7 @@ function historyEntry(input: {
   title?: string | null;
   archivedAt?: string | null;
   searchScore?: number;
+  lastMessagePreview?: string;
 }): FetchAgentHistoryEntry {
   return {
     agent: {
@@ -111,6 +117,9 @@ function historyEntry(input: {
       attentionTimestamp: null,
       archivedAt: input.archivedAt ?? null,
       labels: {},
+      ...(input.lastMessagePreview === undefined
+        ? {}
+        : { lastMessagePreview: input.lastMessagePreview }),
     },
     project: {
       projectKey: input.cwd,
@@ -633,5 +642,88 @@ describe("fetchAgentHistoryPage", () => {
         cursorByServerId: null,
       }),
     ).rejects.toThrow("No connected hosts could load agent history");
+  });
+});
+
+describe("live history", () => {
+  async function loadRow(preview?: string) {
+    const client = createClient([
+      historyPayload({
+        entries: [
+          historyEntry({
+            id: "a1",
+            cwd: "/repo",
+            updatedAt: "2026-04-02T10:00:00.000Z",
+            title: "Old title",
+            ...(preview === undefined ? {} : { lastMessagePreview: preview }),
+          }),
+        ],
+      }),
+    ]);
+    const page = await fetchAgentHistoryPage({ client, serverId: "s1", cursor: null });
+    return page.agents[0];
+  }
+
+  function live(input: {
+    at: string;
+    requiresAttention?: boolean;
+    preview?: string;
+    archivedAt?: Date | null;
+  }) {
+    return {
+      title: "New title",
+      status: "idle" as const,
+      backgroundWork: undefined,
+      lastActivityAt: new Date(input.at),
+      lastMessagePreview: input.preview,
+      pendingPermissions: [],
+      requiresAttention: input.requiresAttention ?? false,
+      attentionReason: input.requiresAttention ? ("finished" as const) : null,
+      attentionTimestamp: null,
+      archivedAt: input.archivedAt,
+    };
+  }
+
+  it("carries the agent's preview, and null when an older daemon omits it", async () => {
+    expect((await loadRow("Done with the fix")).lastMessagePreview).toBe("Done with the fix");
+    expect((await loadRow()).lastMessagePreview).toBeNull();
+  });
+
+  it("sends last_activity to hosts that support it and updated_at to older ones", async () => {
+    const client = createClient([historyPayload({ entries: [] })]);
+    await fetchAgentHistoryPage({ client, serverId: "s1", cursor: null, sortKey: "last_activity" });
+    await fetchAgentHistoryPage({ client, serverId: "s1", cursor: null });
+    expect(client.calls.map((call) => call.sort?.[0]?.key)).toEqual([
+      "last_activity",
+      "updated_at",
+    ]);
+  });
+
+  it("overlays live status, activity time and preview from the session store", async () => {
+    const row = await loadRow("Old reply");
+    expect(agentNeedsAttention(row)).toBe(false);
+    const liveRow = live({
+      at: "2026-04-02T09:00:00.000Z",
+      requiresAttention: true,
+      preview: "New reply",
+    });
+    const [merged] = overlayLiveAgentState([row], { s1: new Map([["a1", liveRow]]) });
+    expect(merged.title).toBe("New title");
+    // Activity time comes from the daemon as-is, even when older than the snapshot's.
+    expect(merged.lastActivityAt).toEqual(new Date("2026-04-02T09:00:00.000Z"));
+    expect(merged.lastMessagePreview).toBe("New reply");
+    expect(agentNeedsAttention(merged)).toBe(true);
+    expect(overlayLiveAgentState([row], {})[0]).toBe(row);
+  });
+
+  it("keeps the fetched preview while the live agent has none, and clears a lifted archive", async () => {
+    const row = Object.assign({}, await loadRow("Old reply"), {
+      archivedAt: new Date("2026-04-01T00:00:00.000Z"),
+    });
+    const [merged] = overlayLiveAgentState([row], {
+      s1: new Map([["a1", live({ at: "2026-04-02T11:00:00.000Z", archivedAt: null })]]),
+    });
+    expect(merged.lastMessagePreview).toBe("Old reply");
+    expect(merged.archivedAt).toBeNull();
   });
 });

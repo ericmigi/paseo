@@ -42,6 +42,9 @@ export interface SearchFieldProps {
   variant?: "default" | "card";
   /** Escape empties the field. Off where Escape already closes the surface around it. */
   clearOnEscape?: boolean;
+  /** Focuses the field when it turns on, such as when a hardware keyboard is first detected. */
+  autoFocus?: boolean;
+  onFocusChange?: (focused: boolean) => void;
   testID?: string;
   clearTestID?: string;
 }
@@ -63,13 +66,21 @@ export function SearchField({
   size = "md",
   variant = "default",
   clearOnEscape = false,
+  autoFocus = false,
+  onFocusChange,
   testID,
   clearTestID,
 }: SearchFieldProps): ReactElement {
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef<EditingTextInputHandle>(null);
-  const handleFocus = useCallback(() => setIsFocused(true), []);
-  const handleBlur = useCallback(() => setIsFocused(false), []);
+  const handleFocus = useCallback(() => {
+    setIsFocused(true);
+    onFocusChange?.(true);
+  }, [onFocusChange]);
+  const handleBlur = useCallback(() => {
+    setIsFocused(false);
+    onFocusChange?.(false);
+  }, [onFocusChange]);
   const handleClear = useCallback(() => {
     inputRef.current?.replaceText("");
     onChangeText("");
@@ -80,6 +91,10 @@ export function SearchField({
     },
     [handleClear],
   );
+  // Focuses when `autoFocus` turns on, such as when a hardware keyboard is first detected.
+  useEffect(() => {
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
   // The input owns its text, so an owner emptying `value` has to empty it too.
   useEffect(() => {
     if (value === "" && inputRef.current?.getText()) inputRef.current.replaceText("");

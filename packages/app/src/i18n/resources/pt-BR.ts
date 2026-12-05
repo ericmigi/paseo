@@ -337,6 +337,11 @@ export const ptBR: TranslationResources = {
     tooManyMatches: "Muitos resultados — refine a busca",
     hostLoadFailed: "{{host}}: Não foi possível carregar o histórico",
     searchPlaceholder: "Buscar no histórico",
+    noAttention: "Nada precisa de você agora",
+    filters: {
+      all: "Todos",
+      attention: "Precisa de você",
+    },
     actions: {
       loadMore: "Carregar mais",
       clearSearch: "Limpar busca",
@@ -3249,6 +3254,7 @@ export const ptBR: TranslationResources = {
         toggleRightSidebar: "Alternar painel lateral",
         toggleBothSidebars: "Alternar ambas as barras laterais",
         toggleSettings: "Alternar Configurações",
+        toggleHistory: "Alternar Histórico",
         toggleFocusMode: "Alternar modo de foco",
         cycleTheme: "Alternar tema",
         focusMessageInput: "Focar entrada de mensagem",

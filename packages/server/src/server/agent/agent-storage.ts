@@ -58,6 +58,8 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   lastActivityAt: z.string().optional(),
+  // Absent on records written before previews were stored; History computes those on demand.
+  lastMessagePreview: z.string().nullable().optional(),
   lastUserMessageAt: z.string().nullable().optional(),
   title: z.string().nullable().optional(),
   labels: z.record(z.string(), z.string()).default({}),

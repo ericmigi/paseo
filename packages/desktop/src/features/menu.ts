@@ -81,7 +81,8 @@ function buildApplicationMenuTemplate(
               { type: "separator" as const },
               { role: "services" as const },
               { type: "separator" as const },
-              { role: "hide" as const },
+              // No Cmd+H accelerator: the renderer binds Cmd+H to History.
+              { label: `Hide ${app.name}`, click: () => app.hide() },
               { role: "hideOthers" as const },
               { role: "unhide" as const },
               { type: "separator" as const },

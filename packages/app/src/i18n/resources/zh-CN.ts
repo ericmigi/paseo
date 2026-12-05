@@ -333,6 +333,11 @@ export const zhCN: TranslationResources = {
     tooManyMatches: "匹配过多 — 请缩小搜索范围",
     hostLoadFailed: "{{host}}：无法加载历史",
     searchPlaceholder: "搜索历史",
+    noAttention: "目前没有需要你处理的会话",
+    filters: {
+      all: "全部",
+      attention: "需要你处理",
+    },
     actions: {
       loadMore: "加载更多",
       clearSearch: "清除搜索",
@@ -3161,6 +3166,7 @@ export const zhCN: TranslationResources = {
         toggleRightSidebar: "切换侧边面板",
         toggleBothSidebars: "切换两侧边栏",
         toggleSettings: "切换设置",
+        toggleHistory: "切换历史记录",
         toggleFocusMode: "切换专注模式",
         cycleTheme: "循环切换主题",
         focusMessageInput: "聚焦消息输入框",

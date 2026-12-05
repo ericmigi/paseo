@@ -17308,7 +17308,8 @@ test.each(["turn_completed", "turn_failed", "turn_canceled"] as const)(
         ...(ending === "turn_failed" ? { error: "test failure" } : {}),
       } as AgentStreamEvent);
       await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(settledStates).toEqual([false]);
+      // A failed turn publishes once more when its error becomes the reply preview.
+      expect(new Set(settledStates)).toEqual(new Set([false]));
       expect(session.startCount).toBe(1);
     } finally {
       await delivery.close();
@@ -18667,6 +18668,31 @@ test("initialTimeline preserves outer providerMessageId across split bundled use
       },
     );
     expect(await manager.reconcileProviderHistory(agent.id)).toEqual({ kind: "appended" });
+  } finally {
+    await manager.closeAgent(agent.id);
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
+test("a finished turn stores its reply preview and activity time; a rename moves neither", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-activity-"));
+  const codex = fakeCodexEmitting({
+    turnItems: [{ type: "assistant_message", text: "**Fixed** the flaky test." }],
+  });
+  const manager = new AgentManager({ clients: { codex }, logger });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  try {
+    for await (const _event of manager.streamAgent(agent.id, "fix it")) {
+    }
+    await vi.waitFor(() =>
+      expect(manager.getAgent(agent.id)?.lastMessagePreview).toBe("Fixed the flaky test."),
+    );
+    const activityAt = manager.getAgent(agent.id)?.lastActivityAt;
+    expect(activityAt).toBeInstanceOf(Date);
+    await manager.setTitle(agent.id, "Renamed");
+    expect(manager.getAgent(agent.id)?.lastActivityAt).toBe(activityAt);
   } finally {
     await manager.closeAgent(agent.id);
     rmSync(workdir, { recursive: true, force: true });

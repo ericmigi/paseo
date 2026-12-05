@@ -1045,6 +1045,11 @@ export const AgentSnapshotPayloadSchema = z.object({
   effectiveThinkingOptionId: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  // COMPAT(agentActivity): added in v0.19.2. Older daemons omit both; clients use `updatedAt`.
+  // Last prompt or reply. Renames, mode changes and clearing attention do not move it.
+  lastActivityAt: z.string().optional(),
+  // Plain-text preview of the newest reply. Absent: the daemon has not read it yet.
+  lastMessagePreview: z.string().nullable().optional(),
   lastUserMessageAt: z.string().nullable(),
   status: AgentStatusSchema,
   backgroundWork: AgentBackgroundWorkSummarySchema.optional(),
@@ -1525,7 +1530,8 @@ export const FetchAgentsRequestMessageSchema = z.object({
   sort: z
     .array(
       z.object({
-        key: z.enum(["status_priority", "created_at", "updated_at", "title"]),
+        // COMPAT(agentActivity): send "last_activity" only when server_info.features.agentActivity.
+        key: z.enum(["status_priority", "created_at", "updated_at", "last_activity", "title"]),
         direction: z.enum(["asc", "desc"]),
       }),
     )
@@ -1617,7 +1623,8 @@ export const FetchAgentHistoryRequestMessageSchema = z.object({
   sort: z
     .array(
       z.object({
-        key: z.enum(["status_priority", "created_at", "updated_at", "title"]),
+        // COMPAT(agentActivity): send "last_activity" only when server_info.features.agentActivity.
+        key: z.enum(["status_priority", "created_at", "updated_at", "last_activity", "title"]),
         direction: z.enum(["asc", "desc"]),
       }),
     )
@@ -4410,6 +4417,9 @@ export const ServerInfoStatusPayloadSchema = z
         agentTimelinePromptIndex: z.boolean().optional(),
         // COMPAT(agentHistorySearch): added in v0.3.0, remove gate after 2027-02-07.
         agentHistorySearch: z.boolean().optional(),
+        // COMPAT(agentActivity): added in v0.19.2, remove gate after 2027-06-04.
+        // Snapshots carry lastActivityAt/lastMessagePreview and agent lists sort by "last_activity".
+        agentActivity: z.boolean().optional(),
         // COMPAT(checkoutRefresh): added in v0.1.86, remove gate after 2026-11-29.
         checkoutRefresh: z.boolean().optional(),
         // COMPAT(workspaceMultiplicity): added in v0.1.97, drop the gate when floor >= v0.1.97

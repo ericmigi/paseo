@@ -86,7 +86,10 @@ export interface Agent {
   createdAt: Date;
   updatedAt: Date;
   lastUserMessageAt: Date | null;
+  /** Last prompt or reply; falls back to `updatedAt` on older daemons. */
   lastActivityAt: Date;
+  /** Plain-text preview of the newest reply. Undefined until the daemon has read it. */
+  lastMessagePreview?: string | null;
   capabilities: AgentCapabilityFlags;
   currentModeId: string | null;
   availableModes: AgentMode[];

@@ -91,7 +91,8 @@ export function toStoredAgentRecord(
     workspaceId: agent.workspaceId,
     createdAt,
     updatedAt: agent.updatedAt.toISOString(),
-    lastActivityAt: agent.updatedAt.toISOString(),
+    lastActivityAt: (agent.lastActivityAt ?? agent.updatedAt).toISOString(),
+    lastMessagePreview: agent.lastMessagePreview,
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
     title: options?.title ?? null,
     labels: agent.labels,
@@ -144,6 +145,8 @@ export function toAgentPayload(
     ...(runtimeInfo ? { runtimeInfo } : {}),
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
+    lastActivityAt: (agent.lastActivityAt ?? agent.updatedAt).toISOString(),
+    ...projectMessagePreview(agent.lastMessagePreview),
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
     status: agent.lifecycle,
     activeTurn: agent.activeTurnId
@@ -313,6 +316,8 @@ export function buildStoredAgentPayload(
     ...(runtimeInfo ? { runtimeInfo } : {}),
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
+    lastActivityAt: record.lastActivityAt ?? updatedAt.toISOString(),
+    ...projectMessagePreview(record.lastMessagePreview),
     lastUserMessageAt: lastUserMessageAt ? lastUserMessageAt.toISOString() : null,
     status: record.lastStatus,
     backgroundWork: visibleStoredBackgroundWork(record, backgroundWork),
@@ -358,6 +363,11 @@ export function toAgentListItemPayload(agent: AgentSnapshotPayload): AgentListIt
     labels: agent.labels,
     ...(agent.providerUnavailable ? { providerUnavailable: true } : {}),
   };
+}
+
+/** Leaves the field out while the preview is unknown, so History knows to read it. */
+function projectMessagePreview(preview: string | null | undefined) {
+  return preview === undefined ? {} : { lastMessagePreview: preview };
 }
 
 function parseTimestamp(value: string | null | undefined): number {

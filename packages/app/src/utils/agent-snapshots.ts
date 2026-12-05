@@ -57,6 +57,11 @@ export function derivePendingPermissionKey(
   return `${agentId}:${fallbackId}`;
 }
 
+/** Leaves the field out while the preview is unknown, as the daemon does. */
+function projectMessagePreview(preview: string | null | undefined) {
+  return preview === undefined ? {} : { lastMessagePreview: preview };
+}
+
 export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
   return {
     id: agent.id,
@@ -69,6 +74,8 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     thinkingOptionId: agent.thinkingOptionId ?? null,
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
+    lastActivityAt: agent.lastActivityAt.toISOString(),
+    ...projectMessagePreview(agent.lastMessagePreview),
     lastUserMessageAt: agent.lastUserMessageAt?.toISOString() ?? null,
     status: agent.status,
     backgroundWork: agent.backgroundWork,
@@ -121,7 +128,9 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
     createdAt,
     updatedAt,
     lastUserMessageAt,
-    lastActivityAt: updatedAt,
+    // COMPAT(agentActivity): older daemons send no activity time; `updatedAt` stands in.
+    lastActivityAt: snapshot.lastActivityAt ? new Date(snapshot.lastActivityAt) : updatedAt,
+    lastMessagePreview: snapshot.lastMessagePreview,
     capabilities: snapshot.capabilities,
     currentModeId: snapshot.currentModeId,
     availableModes: snapshot.availableModes ?? [],

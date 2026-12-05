@@ -3105,6 +3105,9 @@ test("fetch_agent_history_request pages archived historical rows separately", as
     },
   ];
 
+  session.agentManager.getLastAssistantMessage = async (agentId: string) =>
+    agentId === "history-archived" ? "**Done** with the fix" : null;
+
   await session.handleMessage({
     type: "fetch_agent_history_request",
     requestId: "req-history",
@@ -3118,7 +3121,10 @@ test("fetch_agent_history_request pages archived historical rows separately", as
         requestId: "req-history",
         entries: [
           expect.objectContaining({
-            agent: expect.objectContaining({ id: "history-archived" }),
+            agent: expect.objectContaining({
+              id: "history-archived",
+              lastMessagePreview: "Done with the fix",
+            }),
           }),
         ],
         pageInfo: {
@@ -3218,6 +3224,72 @@ test("fetch_agent_history_request filters across history and paginates chronolog
   const second = filterByType(emitted, "fetch_agent_history_response")[1];
   expect(second.payload.entries.map((entry) => entry.agent.id)).toEqual(["strong"]);
   expect(second.payload.pageInfo.hasMore).toBe(false);
+});
+
+test("fetch_agent_history_request sorts by last activity, not metadata updates", async () => {
+  const emitted: SessionOutboundMessage[] = [];
+  const session = createSessionForWorkspaceTests();
+  const cwd = path.resolve("/tmp/history-activity");
+  const project = createPersistedProjectRecord({
+    projectId: "proj-activity",
+    rootPath: cwd,
+    kind: "non_git",
+    displayName: "history-activity",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const workspace = createPersistedWorkspaceRecord({
+    workspaceId: "ws-activity",
+    projectId: project.projectId,
+    cwd,
+    kind: "directory",
+    displayName: "history-activity",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  session.emit = (message) => {
+    if (isSessionOutboundMessage(message)) emitted.push(message);
+  };
+  session.projectRegistry.get = async () => project;
+  session.workspaceRegistry.listAll = session.workspaceRegistry.listActive = async () => [
+    workspace,
+  ];
+  session.workspaceRegistry.get = async () => workspace;
+  session.listAgentPayloads = async () => [
+    // Renamed today, last worked on two days ago.
+    {
+      ...makeAgent({
+        id: "renamed",
+        cwd,
+        workspaceId: "ws-activity",
+        status: "idle",
+        updatedAt: "2026-03-05T12:00:00.000Z",
+      }),
+      lastActivityAt: "2026-03-03T12:00:00.000Z",
+      lastMessagePreview: "Renamed one",
+    },
+    {
+      ...makeAgent({
+        id: "worked",
+        cwd,
+        workspaceId: "ws-activity",
+        status: "idle",
+        updatedAt: "2026-03-04T12:00:00.000Z",
+      }),
+      lastActivityAt: "2026-03-04T12:00:00.000Z",
+      lastMessagePreview: "Worked one",
+    },
+  ];
+
+  await session.handleMessage({
+    type: "fetch_agent_history_request",
+    requestId: "req-activity",
+    sort: [{ key: "last_activity", direction: "desc" }],
+    page: { limit: 25 },
+  });
+
+  const response = filterByType(emitted, "fetch_agent_history_response")[0];
+  expect(response.payload.entries.map((entry) => entry.agent.id)).toEqual(["worked", "renamed"]);
 });
 
 test("fetch_agent_history_request rejects a malformed search cursor", async () => {

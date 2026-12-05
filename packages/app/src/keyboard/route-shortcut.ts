@@ -1,6 +1,10 @@
 import type { KeyboardShortcutPayload, MessageInputKeyboardActionKind } from "@/keyboard/actions";
 import type { KeyboardActionDefinition } from "@/keyboard/keyboard-action-dispatcher";
-import { buildSettingsRoute, parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
+import {
+  buildSessionsRoute,
+  buildSettingsRoute,
+  parseHostWorkspaceRouteFromPathname,
+} from "@/utils/host-routes";
 import {
   getRelativeSidebarShortcutTarget,
   type SidebarShortcutWorkspaceTarget,
@@ -175,6 +179,16 @@ function routeSettingsToggle(ctx: ShortcutRoutingContext): ShortcutAction {
   return { kind: "router-back" };
 }
 
+function routeHistoryToggle(ctx: ShortcutRoutingContext): ShortcutAction {
+  if (ctx.pathname !== buildSessionsRoute()) {
+    return { kind: "router-push", route: buildSessionsRoute() };
+  }
+  if (!ctx.isMobile) {
+    return { kind: "navigate-last-workspace" };
+  }
+  return { kind: "router-back" };
+}
+
 export function routeKeyboardShortcut(
   input: ShortcutRoutingInput,
   ctx: ShortcutRoutingContext,
@@ -214,6 +228,8 @@ export function routeKeyboardShortcut(
       return { kind: "navigate-recent-agent", delta: input.payload.delta };
     case "settings.toggle":
       return routeSettingsToggle(ctx);
+    case "history.toggle":
+      return routeHistoryToggle(ctx);
     case "command-center.toggle":
       return { kind: "command-center-toggle", nextOpen: !ctx.commandCenterOpen };
     case "command-center.files":
