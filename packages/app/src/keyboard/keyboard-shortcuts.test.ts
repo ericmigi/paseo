@@ -1533,3 +1533,32 @@ describe("shortcut capture completion", () => {
     expect(isShortcutCaptureComplete("show-shortcuts", ["Ctrl+0"])).toBe(true);
   });
 });
+
+describe("history toggle per platform", () => {
+  const macDesktop = { isMac: true, usesDesktopBindings: true, isNative: false };
+  const ios = { isMac: true, usesDesktopBindings: true, isNative: true };
+  const macBrowser = { isMac: true, usesDesktopBindings: false, isNative: false };
+  const nonMac = { isMac: false, usesDesktopBindings: true, isNative: false };
+
+  it("binds Cmd+H on the Mac app, Cmd+Y on iPad, Ctrl+H elsewhere, and nothing in Mac browsers", () => {
+    expect(getBindingIdForAction("toggle-history", macDesktop)).toBe("history-toggle-cmd-h-mac");
+    expect(getBindingIdForAction("toggle-history", ios)).toBe("history-toggle-cmd-y-ios");
+    expect(getBindingIdForAction("toggle-history", macBrowser)).toBeNull();
+    expect(getBindingIdForAction("toggle-history", nonMac)).toBe("history-toggle-ctrl-h-non-mac");
+  });
+
+  it("leaves Cmd+H to iPadOS and opens history with Cmd+Y there", () => {
+    expect(
+      resolveShortcut({ event: { key: "h", code: "KeyH", metaKey: true }, context: ios }).match
+        ?.action,
+    ).toBeUndefined();
+    expect(
+      resolveShortcut({ event: { key: "y", code: "KeyY", metaKey: true }, context: ios }).match
+        ?.action,
+    ).toBe("history.toggle");
+    expect(
+      resolveShortcut({ event: { key: "y", code: "KeyY", metaKey: true }, context: macDesktop })
+        .match?.action,
+    ).toBeUndefined();
+  });
+});

@@ -1,10 +1,12 @@
 import { Modal } from "@/components/ui/modal";
 import {
   View,
+  useWindowDimensions,
   Text,
   Pressable,
   RefreshControl,
   FlatList,
+  type LayoutChangeEvent,
   type ListRenderItem,
   type PressableStateCallbackType,
 } from "react-native";
@@ -13,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { usePanelStore } from "@/stores/panel-store";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useTimeAgo } from "@/hooks/use-time-ago";
 import { type AggregatedAgent } from "@/hooks/use-aggregated-agents";
@@ -161,6 +164,12 @@ function SessionRowTrailingAttention({
   );
 }
 
+function workspaceTitleStyle(isStacked: boolean) {
+  return isStacked
+    ? [styles.workspaceTitleText, styles.workspaceTitleTextStacked]
+    : styles.workspaceTitleText;
+}
+
 function SessionRow({
   agent,
   search,
@@ -246,7 +255,7 @@ function SessionRow({
           <HighlightedText
             text={workspaceName || projectName}
             ranges={workspaceName ? ranges.workspace : ranges.project}
-            style={styles.workspaceTitleText}
+            style={workspaceTitleStyle(isMobile)}
             numberOfLines={1}
             testID={`agent-row-workspace-${agent.serverId}-${agent.id}`}
           />
@@ -384,6 +393,9 @@ function AgentActivityTime({ date, isMobile }: { date: Date; isMobile: boolean }
   );
 }
 
+/** Below this list width, rows stack their details instead of showing columns. */
+const STACKED_ROWS_BELOW_WIDTH = 720;
+
 export function AgentList({
   agents,
   isRefreshing = false,
@@ -400,7 +412,22 @@ export function AgentList({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [actionAgent, setActionAgent] = useState<AggregatedAgent | null>(null);
-  const isMobile = useIsCompactFormFactor();
+  const isCompact = useIsCompactFormFactor();
+  // The column layout needs room: an unfolded phone or a split pane is not compact, but too narrow.
+  // Until the list is measured, estimate its width as the window minus the open sidebar, so the
+  // first frame already has the right layout.
+  const { width: windowWidth } = useWindowDimensions();
+  const sidebarWidth = usePanelStore((state) =>
+    state.desktop.agentListOpen ? state.sidebarWidth : 0,
+  );
+  const [isMeasuredNarrow, setIsMeasuredNarrow] = useState<boolean | null>(null);
+  const handleListLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width } = event.nativeEvent.layout;
+    // Only a threshold crossing re-renders: React skips setting the same boolean.
+    if (width > 0) setIsMeasuredNarrow(width < STACKED_ROWS_BELOW_WIDTH);
+  }, []);
+  const isNarrow = isMeasuredNarrow ?? windowWidth - sidebarWidth < STACKED_ROWS_BELOW_WIDTH;
+  const isMobile = isCompact || isNarrow;
   const { archiveAgent } = useArchiveAgent();
 
   const actionClient = useSessionStore((state) =>
@@ -573,6 +600,7 @@ export function AgentList({
         data={flatItems}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         style={styles.list}
+        onLayout={handleListLayout}
         contentContainerStyle={styles.listContent}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
@@ -685,10 +713,15 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 0,
   },
   workspaceTitleText: {
-    flexShrink: { xs: 1, md: 0 },
-    maxWidth: { xs: "100%", md: 320 },
+    flexShrink: 0,
+    maxWidth: 320,
     fontSize: theme.fontSize.base,
     color: theme.colors.foreground,
+  },
+  // Stacked rows give the workspace name the top line, shared only with badges.
+  workspaceTitleTextStacked: {
+    flexShrink: 1,
+    maxWidth: "100%",
   },
   rowMetaRow: {
     flexDirection: "row",

@@ -22,6 +22,8 @@ export interface KeyboardShortcutContext {
   usesDesktopBindings: boolean;
   focusScope: KeyboardFocusScope;
   commandCenterOpen: boolean;
+  /** Overrides the running platform's `isNative`; tests use it to check the app's bindings. */
+  isNative?: boolean;
 }
 
 export interface KeyboardShortcutInput {
@@ -62,9 +64,11 @@ export interface KeyboardShortcutHelpSection {
 
 // --- Binding definition types ---
 
-interface KeyboardShortcutPlatformContext {
+export interface KeyboardShortcutPlatformContext {
   isMac: boolean;
   usesDesktopBindings: boolean;
+  /** Overrides the running platform's `isNative`; tests use it to check the app's bindings. */
+  isNative?: boolean;
 }
 
 interface ShortcutWhen {
@@ -72,8 +76,8 @@ interface ShortcutWhen {
   mac?: boolean;
   /** Desktop keyboard conventions on Electron/native; browser conventions otherwise. */
   desktopBindings?: boolean;
-  /** false = off in the iOS/Android app, for a combo the OS keeps (iPadOS takes Cmd+H). */
-  native?: false;
+  /** true = iOS/Android app only, false = off there (for a combo the OS keeps: iPadOS takes Cmd+H). */
+  native?: boolean;
   /** false = disabled when a text-editing surface is focused */
   editable?: false;
   /** false = disabled when terminal is focused */
@@ -1147,6 +1151,18 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     },
   },
   {
+    // iPadOS keeps Cmd+H for Home. Cmd+Y is History in Safari.
+    id: "history-toggle-cmd-y-ios",
+    action: "history.toggle",
+    combo: "Cmd+Y",
+    when: { mac: true, native: true, commandCenter: false },
+    help: {
+      id: "toggle-history",
+      section: "general",
+      label: "Toggle history",
+    },
+  },
+  {
     id: "history-toggle-ctrl-h-non-mac",
     action: "history.toggle",
     combo: "Ctrl+H",
@@ -1531,7 +1547,7 @@ export function matchesKeyboardShortcutContext(
   if (when.mac !== undefined && when.mac !== context.isMac) return false;
   if (when.desktopBindings !== undefined && when.desktopBindings !== context.usesDesktopBindings)
     return false;
-  if (when.native === false && isNative) return false;
+  if (when.native !== undefined && when.native !== (context.isNative ?? isNative)) return false;
   if (
     when.editable === false &&
     (context.focusScope === "message-input" || context.focusScope === "editable")
@@ -1598,7 +1614,7 @@ function helpMatchesPlatform(
   if (when?.mac !== undefined && when.mac !== context.isMac) return false;
   if (when?.desktopBindings !== undefined && when.desktopBindings !== context.usesDesktopBindings)
     return false;
-  if (when?.native === false && isNative) return false;
+  if (when?.native !== undefined && when.native !== (context.isNative ?? isNative)) return false;
   return true;
 }
 
@@ -1762,7 +1778,7 @@ export function resolveKeyboardShortcut(input: {
 
 export function getBindingIdForAction(
   actionId: string,
-  platform: { isMac: boolean; usesDesktopBindings: boolean },
+  platform: KeyboardShortcutPlatformContext,
 ): string | null {
   for (const binding of DEFAULT_BINDINGS) {
     if (binding.help?.id !== actionId) {
@@ -1800,7 +1816,7 @@ function displayChordForBinding(binding: ParsedShortcutBinding): ShortcutKey[][]
 
 export function getDefaultKeysForAction(
   actionId: string,
-  platform: { isMac: boolean; usesDesktopBindings: boolean },
+  platform: KeyboardShortcutPlatformContext,
   bindings: readonly ParsedShortcutBinding[] = DEFAULT_BINDINGS,
 ): ShortcutKey[][] | null {
   for (const binding of bindings) {
@@ -1827,7 +1843,7 @@ export function getDefaultKeysForAction(
 export function resolveShortcutKeysForAction(
   actionId: string,
   overrides: ShortcutOverrides,
-  platform: { isMac: boolean; usesDesktopBindings: boolean },
+  platform: KeyboardShortcutPlatformContext,
 ): ShortcutKey[][] | null {
   const bindingId = getBindingIdForAction(actionId, platform);
   if (bindingId === null) {
@@ -1869,7 +1885,7 @@ export function resolveShortcutKeysForAction(
  * the shortcut delivers.
  */
 export function getWorkspaceIndexJumpModifierKey(
-  platform: { isMac: boolean; usesDesktopBindings: boolean },
+  platform: KeyboardShortcutPlatformContext,
   bindings: readonly ParsedShortcutBinding[] = DEFAULT_BINDINGS,
 ): "Alt" | "Meta" | "Control" | null {
   const binding = bindings.find(function (candidate) {
