@@ -13,13 +13,14 @@ import {
   useHostRuntimeConnectionStatuses,
   useHosts,
 } from "@/runtime/host-runtime";
-import { useSessionStore, type Agent } from "@/stores/session-store";
-import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
+import { useSessionStore } from "@/stores/session-store";
 import { buildAgentDirectoryState } from "@/utils/agent-directory-sync";
 import { agentHistoryQueryKey, allAgentHistoryQueryKey } from "./agent-history-query-key";
 
 const AGENT_HISTORY_PAGE_LIMIT = 200;
-type AgentHistorySortKey = "updated_at" | "last_activity";
+const AGENT_HISTORY_SORT: NonNullable<FetchAgentHistoryOptions["sort"]> = [
+  { key: "updated_at", direction: "desc" },
+];
 const AGENT_HISTORY_ALL_HOSTS_FAILED_MESSAGE = "No connected hosts could load agent history";
 
 export interface AgentHistoryResult {
@@ -65,8 +66,6 @@ export interface AgentHistoryHost {
   serverId: string;
   serverLabel: string;
   client: AgentHistoryClient;
-  /** "last_activity" on hosts with `features.agentActivity`; older hosts reject it. */
-  sortKey?: AgentHistorySortKey;
 }
 
 interface AgentHistoryBatchPage {
@@ -84,14 +83,10 @@ export async function fetchAgentHistoryPage(input: {
   serverId: string;
   cursor: string | null;
   search?: string;
-  sortKey?: AgentHistorySortKey;
 }): Promise<AgentHistoryPage> {
-  const sort: NonNullable<FetchAgentHistoryOptions["sort"]> = [
-    { key: input.sortKey ?? "updated_at", direction: "desc" },
-  ];
   const payload = await input.client.fetchAgentHistory({
     ...(input.search ? { search: input.search } : {}),
-    sort,
+    sort: AGENT_HISTORY_SORT,
     page: input.cursor
       ? { limit: AGENT_HISTORY_PAGE_LIMIT, cursor: input.cursor }
       : { limit: AGENT_HISTORY_PAGE_LIMIT },
@@ -101,7 +96,6 @@ export async function fetchAgentHistoryPage(input: {
     serverId: input.serverId,
     entries: payload.entries,
   });
-
   return {
     isSearchTruncated: payload.searchTruncated === true,
     agents: Array.from(agents.values(), (agent) => ({
@@ -110,7 +104,6 @@ export async function fetchAgentHistoryPage(input: {
       serverLabel: input.serverId,
       title: agent.title ?? null,
       status: agent.status,
-      backgroundWork: agent.backgroundWork,
       turn: agent.turn,
       lastActivityAt: agent.lastActivityAt,
       cwd: agent.cwd,
@@ -124,7 +117,6 @@ export async function fetchAgentHistoryPage(input: {
       createdAt: agent.createdAt,
       labels: agent.labels,
       projectPlacement: agent.projectPlacement,
-      lastMessagePreview: agent.lastMessagePreview ?? null,
     })),
     pageInfo: payload.pageInfo,
   };
@@ -190,7 +182,6 @@ export async function fetchAgentHistoryBatch(input: {
         serverId: host.serverId,
         cursor: cursorByServerId[host.serverId] ?? null,
         ...(input.search ? { search: input.search } : {}),
-        ...(host.sortKey ? { sortKey: host.sortKey } : {}),
       });
       return { host, page };
     }),
@@ -232,6 +223,8 @@ export async function fetchAgentHistoryBatch(input: {
 
 export function useAgentHistory(options: {
   serverId?: string | null;
+  /** Restrict an all-hosts query to these hosts. */
+  serverIds?: readonly string[];
   enabled?: boolean;
   search?: string;
   /**
@@ -251,8 +244,8 @@ export function useAgentHistory(options: {
   }, [options.serverId]);
   const enabled = options.enabled ?? true;
   const requestedServerIds = useMemo(
-    () => (serverId ? [serverId] : daemons.map((daemon) => daemon.serverId)),
-    [daemons, serverId],
+    () => (serverId ? [serverId] : (options.serverIds ?? daemons.map((daemon) => daemon.serverId))),
+    [daemons, options.serverIds, serverId],
   );
   const searchableServerIds = useSessionStore(
     useShallow((state) =>
@@ -262,11 +255,6 @@ export function useAgentHistory(options: {
     ),
   );
   const serverIds = options.searchableHostsOnly ? searchableServerIds : requestedServerIds;
-  const activityServerIds = useSessionStore(
-    useShallow((state) =>
-      serverIds.filter((id) => state.sessions[id]?.serverInfo?.features?.agentActivity === true),
-    ),
-  );
   const connectionStatuses = useHostRuntimeConnectionStatuses(serverIds);
   // A host the user asked about splits two ways: one this fetch can reach, and
   // one whose sessions will be missing from the answer. Both come out of here,
@@ -284,16 +272,11 @@ export function useAgentHistory(options: {
         unreachable.push({ serverId: targetServerId, serverName });
         continue;
       }
-      hosts.push({
-        serverId: targetServerId,
-        serverLabel: serverName,
-        client,
-        sortKey: activityServerIds.includes(targetServerId) ? "last_activity" : "updated_at",
-      });
+      hosts.push({ serverId: targetServerId, serverLabel: serverName, client });
     }
 
     return { targetHosts: hosts, unreachableHosts: unreachable };
-  }, [daemons, runtime, connectionStatuses, serverIds, activityServerIds]);
+  }, [daemons, runtime, connectionStatuses, serverIds]);
   const targetServerIds = useMemo(() => targetHosts.map((host) => host.serverId), [targetHosts]);
   // One gate, checked before the field is offered: a fleet where any host
   // predates search has no search, rather than a list that silently omits that
@@ -316,10 +299,8 @@ export function useAgentHistory(options: {
     () => [
       ...(serverId ? agentHistoryQueryKey(serverId) : allAgentHistoryQueryKey(targetServerIds)),
       search,
-      // A host that gains activity sort mid-session must refetch: cursors differ per sort key.
-      targetHosts.filter((host) => host.sortKey === "last_activity").map((host) => host.serverId),
     ],
-    [search, serverId, targetServerIds, targetHosts],
+    [search, serverId, targetServerIds],
   );
   const serverLabelById = useMemo(
     () => new Map(daemons.map((daemon) => [daemon.serverId, daemon.label])),
@@ -412,60 +393,4 @@ export function useAgentHistory(options: {
     refreshAll,
     loadMore,
   };
-}
-
-type LiveAgentState = Pick<
-  Agent,
-  | "title"
-  | "status"
-  | "backgroundWork"
-  | "lastActivityAt"
-  | "lastMessagePreview"
-  | "pendingPermissions"
-  | "requiresAttention"
-  | "attentionReason"
-  | "attentionTimestamp"
-  | "archivedAt"
->;
-
-/**
- * History is a fetched snapshot. The session store holds the daemon's live directory, which every
- * client receives, so overlaying it keeps status, activity order and the reply preview in step
- * with other clients without polling.
- */
-export function overlayLiveAgentState(
-  agents: readonly AggregatedAgent[],
-  liveAgentsByServerId: Readonly<Record<string, ReadonlyMap<string, LiveAgentState> | undefined>>,
-): AggregatedAgent[] {
-  const merged = agents.map((agent) => {
-    const live = liveAgentsByServerId[agent.serverId]?.get(agent.id);
-    if (!live) return agent;
-    return Object.assign({}, agent, {
-      title: live.title ?? agent.title,
-      status: live.status,
-      backgroundWork: live.backgroundWork,
-      lastActivityAt: live.lastActivityAt,
-      // Undefined means the daemon has not read it; History filled it in.
-      lastMessagePreview:
-        live.lastMessagePreview === undefined ? agent.lastMessagePreview : live.lastMessagePreview,
-      pendingPermissionCount: live.pendingPermissions.length,
-      requiresAttention: live.requiresAttention,
-      attentionReason: live.attentionReason,
-      attentionTimestamp: live.attentionTimestamp ?? null,
-      archivedAt: live.archivedAt === undefined ? agent.archivedAt : live.archivedAt,
-    });
-  });
-  return sortByLatestActivity(merged);
-}
-
-/** The rows the "Needs you" filter keeps: waiting on input, failed, or finished and unseen. */
-export function agentNeedsAttention(agent: AggregatedAgent): boolean {
-  const bucket = deriveSidebarStateBucket({
-    status: agent.status,
-    backgroundWork: agent.backgroundWork,
-    pendingPermissionCount: agent.pendingPermissionCount ?? 0,
-    requiresAttention: agent.requiresAttention ?? false,
-    attentionReason: agent.attentionReason ?? null,
-  });
-  return bucket === "needs_input" || bucket === "failed" || bucket === "attention";
 }

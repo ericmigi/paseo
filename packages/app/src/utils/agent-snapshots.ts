@@ -27,13 +27,20 @@ function normalizeTurn(
   lastUserMessageAt: Date | null,
 ): TurnLiveness {
   const activeTurn = normalizeActiveTurn(snapshot, lastUserMessageAt);
-  return activeTurn
-    ? { phase: "open", ...activeTurn, cancellationRequestId: null }
-    : TURN_LIVENESS_IDLE;
+  if (activeTurn) {
+    return { phase: "open", ...activeTurn, cancellationRequestId: null };
+  }
+  if (snapshot.nextTurnPending) {
+    return { phase: "pending_next", cancellationRequestId: null };
+  }
+  return TURN_LIVENESS_IDLE;
 }
 
-function projectActiveTurn(agent: Agent): Pick<AgentSnapshotPayload, "activeTurn"> {
+function projectActiveTurn(
+  agent: Agent,
+): Pick<AgentSnapshotPayload, "activeTurn" | "nextTurnPending"> {
   if (agent.turn.phase === "idle") return { activeTurn: null };
+  if (agent.turn.phase === "pending_next") return { activeTurn: null, nextTurnPending: true };
   if (agent.turn.turnId === null) return {};
   return {
     activeTurn: {
@@ -57,11 +64,6 @@ export function derivePendingPermissionKey(
   return `${agentId}:${fallbackId}`;
 }
 
-/** Leaves the field out while the preview is unknown, as the daemon does. */
-function projectMessagePreview(preview: string | null | undefined) {
-  return preview === undefined ? {} : { lastMessagePreview: preview };
-}
-
 export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
   return {
     id: agent.id,
@@ -74,11 +76,10 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     thinkingOptionId: agent.thinkingOptionId ?? null,
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
-    lastActivityAt: agent.lastActivityAt.toISOString(),
-    ...projectMessagePreview(agent.lastMessagePreview),
     lastUserMessageAt: agent.lastUserMessageAt?.toISOString() ?? null,
     status: agent.status,
     backgroundWork: agent.backgroundWork,
+    waitingOn: agent.waitingOn,
     ...projectActiveTurn(agent),
     capabilities: agent.capabilities,
     currentModeId: agent.currentModeId,
@@ -124,13 +125,12 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
     provider: snapshot.provider,
     status: snapshot.status,
     backgroundWork: snapshot.backgroundWork,
+    waitingOn: snapshot.waitingOn,
     turn,
     createdAt,
     updatedAt,
     lastUserMessageAt,
-    // COMPAT(agentActivity): older daemons send no activity time; `updatedAt` stands in.
-    lastActivityAt: snapshot.lastActivityAt ? new Date(snapshot.lastActivityAt) : updatedAt,
-    lastMessagePreview: snapshot.lastMessagePreview,
+    lastActivityAt: updatedAt,
     capabilities: snapshot.capabilities,
     currentModeId: snapshot.currentModeId,
     availableModes: snapshot.availableModes ?? [],

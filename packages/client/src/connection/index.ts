@@ -157,7 +157,18 @@ export const DEFAULT_CLIENT_CAPABILITIES = {
   [CLIENT_CAPS.pluginBinaryPayloads]: true,
   [CLIENT_CAPS.backgroundAgents]: true,
   [CLIENT_CAPS.explicitEventSubscriptions]: true,
-} satisfies Record<Exclude<ClientCapability, typeof CLIENT_CAPS.browserHost>, true>;
+  [CLIENT_CAPS.workspaceWaitingStatus]: true,
+  // COMPAT(projectlessWorkspaces): opt-in per consumer, since a workspace may then have no project.
+  // The app and CLI opt in; other SDK consumers keep receiving project-owned workspaces only.
+} satisfies Record<
+  Exclude<
+    ClientCapability,
+    | typeof CLIENT_CAPS.browserHost
+    | typeof CLIENT_CAPS.frameCodecs
+    | typeof CLIENT_CAPS.projectlessWorkspaces
+  >,
+  true
+>;
 
 /** Calling releases demand; ready waits for membership, or local attachment on broadcast hosts. */
 export type TimelineSubscription = (() => void) & {

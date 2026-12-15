@@ -7,6 +7,7 @@ export type AgentDirectoryEntry = Pick<
   | "title"
   | "status"
   | "backgroundWork"
+  | "waitingOn"
   | "turn"
   | "lastActivityAt"
   | "cwd"
@@ -19,7 +20,6 @@ export type AgentDirectoryEntry = Pick<
   | "createdAt"
   | "labels"
   | "projectPlacement"
-  | "lastMessagePreview"
 > & {
   pendingPermissionCount?: number;
 };
