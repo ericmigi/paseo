@@ -2367,6 +2367,16 @@ export const AgentTimelineSearchRequestMessageSchema = z.object({
   cursor: z.number().int().nonnegative().optional(),
 });
 
+/** Finds chats whose messages contain `query`, across every agent on the host. */
+export const AgentHistorySearchRequestMessageSchema = z.object({
+  type: z.literal("agent.history.search.request"),
+  requestId: z.string(),
+  query: z.string(),
+  limit: z.number().int().positive().optional(),
+  /** Only these chats. Without it every root chat is searched, archived ones included. */
+  agentIds: z.array(z.string()).optional(),
+});
+
 export const AgentTimelineListPromptsRequestMessageSchema = z.object({
   type: z.literal("agent.timeline.list_prompts.request"),
   agentId: z.string(),
@@ -4160,6 +4170,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   DaemonUpdateRequestMessageSchema,
   FetchAgentTimelineRequestMessageSchema,
   AgentTimelineSearchRequestMessageSchema,
+  AgentHistorySearchRequestMessageSchema,
   AgentTimelineListPromptsRequestMessageSchema,
   ProviderSubagentListRequestMessageSchema,
   AgentBackgroundWorkListRequestMessageSchema,
@@ -4661,6 +4672,8 @@ export const ServerInfoStatusPayloadSchema = z
         terminalsSurviveRestart: z.boolean().optional(),
         // COMPAT(agentForkContext): added in v0.1.102, remove gate after 2026-12-28.
         agentForkContext: z.boolean().optional(),
+        // COMPAT(chatHistorySearch): added in v0.21.5, remove gate after 2027-06-16.
+        chatHistorySearch: z.boolean().optional(),
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
         agentForkContextCursor: z.boolean().optional(),
         // COMPAT(providerSubagents): added in v0.1.107, remove gate after 2027-01-12.
@@ -5820,6 +5833,24 @@ export const AgentTimelineSearchResponseMessageSchema = z.object({
       }),
     ),
     nextCursor: z.number().int().nonnegative().nullable(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const AgentHistorySearchResponseMessageSchema = z.object({
+  type: z.literal("agent.history.search.response"),
+  payload: z.object({
+    requestId: z.string(),
+    /** One per chat, newest match first: the chat's latest message that contains the query. */
+    matches: z.array(
+      z.object({
+        agentId: z.string(),
+        role: z.enum(["user", "assistant"]),
+        /** Text around the match, trimmed to a line. */
+        snippet: z.string(),
+        timestamp: z.string(),
+      }),
+    ),
     error: z.string().nullable(),
   }),
 });
@@ -8631,6 +8662,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AgentTimelineReplacementMessageSchema,
   AgentTimelineRewindMessageSchema,
   AgentTimelineSearchResponseMessageSchema,
+  AgentHistorySearchResponseMessageSchema,
   AgentTimelineListPromptsResponseMessageSchema,
   ProviderSubagentListResponseMessageSchema,
   ProviderSubagentTimelineResponseMessageSchema,

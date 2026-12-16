@@ -20,15 +20,11 @@ function switcherDelta(actionId: string): 1 | -1 | null {
   return null;
 }
 
+// 1–9 pick rows 1–9 and 0 picks row 10, like the number row on a keyboard.
 function parseQuickDigit(event: KeyboardShortcutInput): number | null {
-  const codeMatch = /^(?:Digit|Numpad)([1-5])$/.exec(event.code);
-  if (codeMatch) {
-    return Number(codeMatch[1]);
-  }
-  if (/^[1-5]$/.test(event.key)) {
-    return Number(event.key);
-  }
-  return null;
+  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code)?.[1] ?? /^[0-9]$/.exec(event.key)?.[0];
+  if (digit === undefined) return null;
+  return digit === "0" ? 10 : Number(digit);
 }
 
 function resolveBuiltInHudKeyAction(event: KeyboardShortcutInput): SwitcherHudKeyAction {
@@ -59,7 +55,7 @@ function resolveBuiltInHudKeyAction(event: KeyboardShortcutInput): SwitcherHudKe
  * `Escape` always cancels. The switcher's own bindings (including multi-step chords whose first
  * or later step collides with a built-in picker key such as `Ctrl+Enter Ctrl+J` or
  * `Ctrl+K Ctrl+Enter`) are resolved before built-in picker keys (`Enter`, `ArrowUp`/`ArrowDown`,
- * `Tab`, `1`–`5`) so custom rebinds step cleanly instead of committing early.
+ * `Tab`, `1`–`9`, `0`) so custom rebinds step cleanly instead of committing early.
  */
 export function resolveSwitcherHudKeyAction(input: {
   event: KeyboardShortcutInput;

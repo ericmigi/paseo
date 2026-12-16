@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
+import { createMockIdleAgent } from "../support/helpers/archive-tab";
 import { openCommandCenter } from "../support/helpers/command-center";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
@@ -29,7 +30,7 @@ async function readSwitcherRowIds(page: Page, serverId: string): Promise<string[
   );
 }
 
-test("switches workspaces by visit MRU with fast tap-release, hold cycling, Esc cancel, digit jump, and Command Center", async ({
+test("switches chats by visit MRU with fast tap-release, hold cycling, Esc cancel, digit jump, and Command Center", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -61,6 +62,14 @@ test("switches workspaces by visit MRU with fast tap-release, hold cycling, Esc 
     const gammaId = gamma.workspace!.id;
     const deltaId = delta.workspace!.id;
 
+    // One chat per workspace: the switcher lists chats, keyed by agent.
+    const chatIn = async (workspaceId: string, title: string) =>
+      (await createMockIdleAgent(project.client, { cwd: project.repoPath, workspaceId, title })).id;
+    const alphaChat = await chatIn(alphaId, "Alpha chat");
+    const betaChat = await chatIn(betaId, "Beta chat");
+    const gammaChat = await chatIn(gammaId, "Gamma chat");
+    const deltaChat = await chatIn(deltaId, "Delta chat");
+
     await page.setViewportSize({ width: 1440, height: 960 });
     await gotoAppShell(page);
 
@@ -89,18 +98,18 @@ test("switches workspaces by visit MRU with fast tap-release, hold cycling, Esc 
         await expect(footer).toContainText("Release Alt");
 
         expect(await readSwitcherRowIds(page, serverId)).toEqual([
-          deltaId,
-          gammaId,
-          betaId,
-          alphaId,
+          deltaChat,
+          gammaChat,
+          betaChat,
+          alphaChat,
         ]);
         await expect(hud).toHaveAttribute("tabindex", "-1");
         await expect(hud).toBeFocused();
         await expect(hud).toHaveCSS("outline-style", "none");
-        const row0 = hud.getByTestId(`workspace-switcher-row-${serverId}:${deltaId}`);
-        const gammaRow = hud.getByTestId(`workspace-switcher-row-${serverId}:${gammaId}`);
-        const betaRow = hud.getByTestId(`workspace-switcher-row-${serverId}:${betaId}`);
-        const alphaRow = hud.getByTestId(`workspace-switcher-row-${serverId}:${alphaId}`);
+        const row0 = hud.getByTestId(`workspace-switcher-row-${serverId}:${deltaChat}`);
+        const gammaRow = hud.getByTestId(`workspace-switcher-row-${serverId}:${gammaChat}`);
+        const betaRow = hud.getByTestId(`workspace-switcher-row-${serverId}:${betaChat}`);
+        const alphaRow = hud.getByTestId(`workspace-switcher-row-${serverId}:${alphaChat}`);
         await expect(row0).toHaveAttribute("tabindex", "-1");
         await expect(row0).toHaveCSS("outline-style", "none");
         await expect(gammaRow).toHaveAttribute("aria-selected", "true");
@@ -156,15 +165,15 @@ test("switches workspaces by visit MRU with fast tap-release, hold cycling, Esc 
       await expect(page).toHaveURL(new RegExp(`/workspace/${betaId}$`));
     });
 
-    await test.step("pressing a 1-5 key jumps directly to that row", async () => {
+    await test.step("pressing a digit key jumps directly to that row", async () => {
       const hud = await holdSwitcherOpen(page);
       try {
         // Current MRU order: Beta, Delta, Gamma, Alpha -> key 4 jumps to Alpha.
         expect(await readSwitcherRowIds(page, serverId)).toEqual([
-          betaId,
-          deltaId,
-          gammaId,
-          alphaId,
+          betaChat,
+          deltaChat,
+          gammaChat,
+          alphaChat,
         ]);
         await page.keyboard.press("Digit4");
       } finally {
@@ -195,7 +204,7 @@ test("switches workspaces by visit MRU with fast tap-release, hold cycling, Esc 
 
       const hud = page.getByTestId("workspace-switcher-hud");
       await expect(hud).toBeVisible();
-      const archivedRow = hud.getByTestId(`workspace-switcher-row-${serverId}:${alphaId}`);
+      const archivedRow = hud.getByTestId(`workspace-switcher-row-${serverId}:${alphaChat}`);
       await expect(archivedRow).toBeVisible();
 
       // Archive Alpha from another client while the frozen HUD stays open.

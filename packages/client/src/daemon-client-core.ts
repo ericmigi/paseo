@@ -1055,6 +1055,11 @@ export type AgentTimelineSearchPayload = Extract<
   { type: "agent.timeline.search.response" }
 >["payload"];
 
+export type AgentHistorySearchPayload = Extract<
+  SessionOutboundMessage,
+  { type: "agent.history.search.response" }
+>["payload"];
+
 export type AgentTimelinePromptIndexPayload = Extract<
   SessionOutboundMessage,
   { type: "agent.timeline.list_prompts.response" }
@@ -4643,6 +4648,22 @@ export class DaemonClientCore {
       requestId,
       message: { type: "agent.timeline.search.request", requestId, agentId, query, cursor },
       responseType: "agent.timeline.search.response",
+    });
+    if (payload.error) throw new Error(payload.error);
+    return payload;
+  }
+
+  /** Chats whose messages contain `query`, across the host. Gate on `chatHistorySearch`. */
+  async searchAgentHistory(input: {
+    query: string;
+    limit?: number;
+    agentIds?: string[];
+  }): Promise<AgentHistorySearchPayload> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { type: "agent.history.search.request", requestId, ...input },
+      responseType: "agent.history.search.response",
     });
     if (payload.error) throw new Error(payload.error);
     return payload;

@@ -101,6 +101,7 @@ import { UsageSidebarItem, UsageSidebarRoot, useOpenSidebarUsage } from "@/usage
 import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
 import { SidebarCalloutSlot } from "./sidebar-callout-slot";
 import { PhoneSidebarChrome, type PhoneMoreActions } from "./sidebar/phone";
+import { SidebarRecentAgents } from "./sidebar/sidebar-recent-agents";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
 
 /** The footer icon line's inset; the overflow layout counts it as space the buttons can't use. */
@@ -403,6 +404,8 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
               active={active}
               closeSidebar={closeSidebar}
               leading={listLeading}
+              // Phones and tablets have no Ctrl+Tab, so the recent chats sit at the top of the list.
+              showRecent={platformIsNative}
               onAddProject={handleOpenProject}
               onImportSession={openImportSession}
               parentGestureRef={closeGestureRef}
@@ -523,6 +526,7 @@ function SidebarWorkspaceBody({
   active,
   closeSidebar,
   leading,
+  showRecent,
   onAddProject,
   onImportSession,
   parentGestureRef,
@@ -530,6 +534,8 @@ function SidebarWorkspaceBody({
   active: boolean;
   closeSidebar: () => void;
   leading: ReactNode;
+  /** Recent agents scroll with the workspace list only: not above plugin views or the skeleton. */
+  showRecent: boolean;
 }) {
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const {
@@ -577,7 +583,14 @@ function SidebarWorkspaceBody({
           </>
         ) : (
           <SidebarWorkspaceList
-            leading={leading}
+            leading={
+              <>
+                {leading}
+                {showRecent ? (
+                  <SidebarRecentAgents active={active} onNavigate={closeSidebar} />
+                ) : null}
+              </>
+            }
             collapsedProjectKeys={collapsedProjectKeys}
             onToggleProjectCollapsed={toggleProjectCollapsed}
             shortcutIndexByWorkspaceKey={shortcutModel.shortcutIndexByWorkspaceKey}

@@ -9,6 +9,7 @@ import {
 import { Modal } from "@/components/ui/modal";
 import equal from "fast-deep-equal";
 import { isWorkspaceRootAgent } from "@/subagents/workspace-root-policy";
+import { agentActivityAt } from "@/utils/agent-activity";
 import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
 import { recordRenderProfileReasons } from "@/utils/render-profiler";
 import {
@@ -124,6 +125,7 @@ import {
 import { COMMAND_CENTER_SCOPE, useCommandCenterContributions } from "./provider";
 import { createWorkspaceRanker, type WorkspaceVisitOrder } from "./workspace-search";
 import { workspaceMruStore } from "@/workspace-switcher/mru";
+import { useChatHistoryMatches } from "./chat-history-search";
 import {
   joinSubtitleParts,
   moveForArrowKey,
@@ -317,14 +319,7 @@ function recentAgentResults(
       provider: agent.provider,
       title: resolveAgentLabel(agent.title) || agent.id,
       subtitle: workspace.title,
-      activityAt: new Date(
-        Math.max(
-          agent.createdAt.getTime(),
-          agent.lastUserMessageAt?.getTime() ?? 0,
-          agent.lastSettledAt?.getTime() ?? 0,
-          agent.attentionTimestamp?.getTime() ?? 0,
-        ),
-      ),
+      activityAt: agentActivityAt(agent),
       needsYou: NEEDS_YOU_BUCKETS.has(deriveSidebarStateBucket(agent)),
       background: workspace.background,
       run: previous.get(id)?.run ?? (() => createAgentResultAction(agent.serverId)(agent.id)),
@@ -1002,6 +997,12 @@ function useCommandCenterState(
       })),
     [fileSearchEntries, openFile],
   );
+  const chatMatches = useChatHistoryMatches({
+    open: open && listsWorkspaces,
+    tab,
+    query: deferredQuery,
+    agents: workspaceRows.agents,
+  });
   const archivedPreview = useArchivedPreviewRows(archive.preview, workspaceRows.archivedResult);
   const showAll = useShowAllRows();
   const archivedRows = useArchivedRows({
@@ -1029,6 +1030,7 @@ function useCommandCenterState(
             contributions: snapshot.contributions,
             files,
             agents: workspaceRows.agents,
+            chatMatches,
             titles: {
               recentWorkspaces: t("shell.commandCenter.recentWorkspaces"),
               workspaces: t("shell.commandCenter.workspaces"),
@@ -1041,6 +1043,7 @@ function useCommandCenterState(
               files: t("shell.commandCenter.files"),
               needsYou: t("shell.commandCenter.needsYou"),
               recentAgents: t("shell.commandCenter.recentAgents"),
+              chatHistory: t("shell.commandCenter.chatHistory"),
             },
           })
         : [],
@@ -1049,6 +1052,7 @@ function useCommandCenterState(
       archivedAgentsExpanded,
       archivedPreview,
       archivedRows,
+      chatMatches,
       currentWorkspaceId,
       deferredQuery,
       files,

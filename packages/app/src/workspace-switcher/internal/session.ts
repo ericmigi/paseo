@@ -1,5 +1,4 @@
-import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
-import type { SwitcherWorkspaceCandidate } from "./candidates";
+import type { SwitcherChatCandidate, SwitcherSelection } from "./candidates";
 
 export const WORKSPACE_SWITCHER_HOLD_DELAY_MS = 110;
 
@@ -25,7 +24,7 @@ export interface WorkspaceSwitcherSnapshot {
   readonly phase: SwitcherSessionPhase;
   readonly mode: SwitcherSessionMode;
   readonly releaseModifier: SwitcherReleaseModifier | null;
-  readonly items: readonly SwitcherWorkspaceCandidate[];
+  readonly items: readonly SwitcherChatCandidate[];
   readonly selectedIndex: number;
   readonly lastCloseReason: "commit" | "cancel" | null;
 }
@@ -36,12 +35,12 @@ export interface WorkspaceSwitcherSession {
   triggerCycle(input: {
     delta: 1 | -1;
     releaseModifier: SwitcherReleaseModifier | null;
-    currentWorkspace: ActiveWorkspaceSelection | null;
-    getItems: () => readonly SwitcherWorkspaceCandidate[];
+    currentWorkspace: SwitcherSelection | null;
+    getItems: () => readonly SwitcherChatCandidate[];
   }): boolean;
   openSticky(input: {
-    currentWorkspace: ActiveWorkspaceSelection | null;
-    getItems: () => readonly SwitcherWorkspaceCandidate[];
+    currentWorkspace: SwitcherSelection | null;
+    getItems: () => readonly SwitcherChatCandidate[];
   }): void;
   step(delta: 1 | -1): void;
   selectIndex(index: number): void;
@@ -77,18 +76,18 @@ const defaultScheduler: SwitcherTimerScheduler<ReturnType<typeof setTimeout>> = 
 };
 
 function matchesSelection(
-  candidate: SwitcherWorkspaceCandidate | undefined,
-  selection: ActiveWorkspaceSelection | null,
+  candidate: SwitcherChatCandidate | undefined,
+  selection: SwitcherSelection | null,
 ): boolean {
   if (!candidate || !selection) return false;
-  return (
-    candidate.serverId === selection.serverId && candidate.workspaceId === selection.workspaceId
-  );
+  if (candidate.serverId !== selection.serverId) return false;
+  // No chat on screen (a terminal, file or draft tab): every chat is somewhere else to go.
+  return Boolean(selection.agentId && candidate.agentId === selection.agentId);
 }
 
 function initialSelectedIndex(
-  items: readonly SwitcherWorkspaceCandidate[],
-  currentWorkspace: ActiveWorkspaceSelection | null,
+  items: readonly SwitcherChatCandidate[],
+  currentWorkspace: SwitcherSelection | null,
   delta: 1 | -1,
 ): number {
   if (items.length <= 1) return 0;
@@ -129,7 +128,7 @@ function isReleaseModifierReleased(
 }
 
 export function createWorkspaceSwitcherSession<Handle = ReturnType<typeof setTimeout>>(options: {
-  onCommit: (target: SwitcherWorkspaceCandidate) => void;
+  onCommit: (target: SwitcherChatCandidate) => void;
   scheduler?: SwitcherTimerScheduler<Handle>;
   holdDelayMs?: number;
 }): WorkspaceSwitcherSession {
@@ -183,7 +182,7 @@ export function createWorkspaceSwitcherSession<Handle = ReturnType<typeof setTim
     });
   }
 
-  function commitTarget(target: SwitcherWorkspaceCandidate | undefined): boolean {
+  function commitTarget(target: SwitcherChatCandidate | undefined): boolean {
     if (!target) {
       cancel();
       return false;
@@ -214,8 +213,8 @@ export function createWorkspaceSwitcherSession<Handle = ReturnType<typeof setTim
   function triggerCycle(input: {
     delta: 1 | -1;
     releaseModifier: SwitcherReleaseModifier | null;
-    currentWorkspace: ActiveWorkspaceSelection | null;
-    getItems: () => readonly SwitcherWorkspaceCandidate[];
+    currentWorkspace: SwitcherSelection | null;
+    getItems: () => readonly SwitcherChatCandidate[];
   }): boolean {
     if (snapshot.phase !== "idle") {
       step(input.delta);
@@ -265,8 +264,8 @@ export function createWorkspaceSwitcherSession<Handle = ReturnType<typeof setTim
   }
 
   function openSticky(input: {
-    currentWorkspace: ActiveWorkspaceSelection | null;
-    getItems: () => readonly SwitcherWorkspaceCandidate[];
+    currentWorkspace: SwitcherSelection | null;
+    getItems: () => readonly SwitcherChatCandidate[];
   }) {
     clearHoldTimer();
     const items = [...input.getItems()];

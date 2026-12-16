@@ -1,23 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildWorkspaceSwitcherCandidates,
-  DEFAULT_WORKSPACE_SWITCHER_LIMIT,
+  buildChatSwitcherCandidates,
   isWorkspaceCandidateEligible,
-  type SwitcherWorkspaceCandidate,
+  type SwitcherChatCandidate,
 } from "./candidates";
 
-function makeWorkspace(
-  id: string,
-  overrides: Partial<SwitcherWorkspaceCandidate> = {},
-): SwitcherWorkspaceCandidate {
+function makeChat(
+  agentId: string,
+  overrides: Partial<SwitcherChatCandidate> = {},
+): SwitcherChatCandidate {
+  const serverId = overrides.serverId ?? "host-a";
+  const workspaceId = overrides.workspaceId ?? "ws";
   return {
-    serverId: "host-a",
-    workspaceId: id,
-    workspaceKey: `${overrides.serverId ?? "host-a"}:${id}`,
-    name: `Workspace ${id}`,
-    title: `Workspace ${id}`,
+    serverId,
+    workspaceId,
+    workspaceKey: `${serverId}:${workspaceId}`,
+    agentId,
+    chatKey: `${serverId}:${agentId}`,
+    chatTitle: `Chat ${agentId}`,
+    name: `Workspace ${workspaceId}`,
+    title: `Workspace ${workspaceId}`,
     project: { viewKey: "proj-1", name: "paseo", id: "proj-1", repoRoot: "/repo" },
-    currentBranch: `feat/${id}`,
+    currentBranch: "main",
     prHint: null,
     changeRequestNumber: null,
     activityAt: new Date("2026-12-05T00:00:00Z"),
@@ -27,101 +31,72 @@ function makeWorkspace(
   };
 }
 
-describe("buildWorkspaceSwitcherCandidates", () => {
-  it("preserves user visit MRU order even when daemon activityAt is newer on another workspace", () => {
-    const wsA = makeWorkspace("a", { activityAt: new Date("2026-12-05T01:00:00Z") });
-    const wsB = makeWorkspace("b", { activityAt: new Date("2026-12-05T02:00:00Z") });
-    const wsC = makeWorkspace("c", { activityAt: new Date("2026-12-05T09:00:00Z") });
+function visit(agentId: string, serverId = "host-a") {
+  return { serverId, workspaceId: "ws", agentId };
+}
 
-    const candidates = buildWorkspaceSwitcherCandidates({
-      mru: [
-        { serverId: "host-a", workspaceId: "a" },
-        { serverId: "host-a", workspaceId: "b" },
-        { serverId: "host-a", workspaceId: "c" },
-      ],
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
-      availableWorkspaces: [wsC, wsB, wsA],
+describe("buildChatSwitcherCandidates", () => {
+  it("keeps visit order over newer activity, with the chat on screen first", () => {
+    const a = makeChat("a", { activityAt: new Date("2026-12-05T01:00:00Z") });
+    const b = makeChat("b", { activityAt: new Date("2026-12-05T02:00:00Z") });
+    const c = makeChat("c", { activityAt: new Date("2026-12-05T09:00:00Z") });
+
+    const candidates = buildChatSwitcherCandidates({
+      mru: [visit("b"), visit("a"), visit("c")],
+      current: { serverId: "host-a", workspaceId: "ws", agentId: "a" },
+      availableChats: [c, b, a],
     });
 
-    expect(candidates.map((item) => item.workspaceId)).toEqual(["a", "b", "c"]);
+    expect(candidates.map((item) => item.agentId)).toEqual(["a", "b", "c"]);
   });
 
-  it("backfills cold-start slots up to 5 from activity-sorted non-background workspaces", () => {
-    const workspaces = [
-      makeWorkspace("bg", {
-        background: true,
-        activityAt: new Date("2026-12-05T10:00:00Z"),
-      }),
-      makeWorkspace("w1", { activityAt: new Date("2026-12-05T01:00:00Z") }),
-      makeWorkspace("w2", { activityAt: new Date("2026-12-05T05:00:00Z") }),
-      makeWorkspace("w3", { activityAt: new Date("2026-12-05T03:00:00Z") }),
-      makeWorkspace("w4", { activityAt: new Date("2026-12-05T06:00:00Z") }),
-      makeWorkspace("w5", { activityAt: new Date("2026-12-05T04:00:00Z") }),
-      makeWorkspace("w6", { activityAt: new Date("2026-12-05T02:00:00Z") }),
-    ];
-
-    const candidates = buildWorkspaceSwitcherCandidates({
-      mru: [{ serverId: "host-a", workspaceId: "w1" }],
-      currentWorkspace: { serverId: "host-a", workspaceId: "w1" },
-      availableWorkspaces: workspaces,
+  it("lists two chats of one workspace as separate rows", () => {
+    const candidates = buildChatSwitcherCandidates({
+      mru: [visit("one"), visit("two")],
+      current: null,
+      availableChats: [makeChat("one"), makeChat("two")],
     });
 
-    expect(candidates).toHaveLength(DEFAULT_WORKSPACE_SWITCHER_LIMIT);
-    expect(candidates.map((item) => item.workspaceId)).toEqual(["w1", "w4", "w2", "w5", "w3"]);
+    expect(candidates.map((item) => item.chatKey)).toEqual(["host-a:one", "host-a:two"]);
   });
 
-  it("excludes archived, deleted, and archiving workspaces from MRU and backfill", () => {
-    const live = makeWorkspace("live", { activityAt: new Date("2026-12-05T01:00:00Z") });
-    const archiving = makeWorkspace("archiving", {
-      archivingAt: "2026-12-05T05:00:00Z",
-      activityAt: new Date("2026-12-05T05:00:00Z"),
-    });
-    const other = makeWorkspace("other", { activityAt: new Date("2026-12-05T02:00:00Z") });
+  it("backfills up to the limit from the most recently active chats", () => {
+    const chats = ["w1", "w2", "w3", "w4", "w5", "w6"].map((id, index) =>
+      makeChat(id, { activityAt: new Date(Date.UTC(2026, 11, 5, [1, 5, 3, 6, 4, 2][index])) }),
+    );
 
-    const candidates = buildWorkspaceSwitcherCandidates({
-      mru: [
-        { serverId: "host-a", workspaceId: "deleted-or-archived" },
-        { serverId: "host-a", workspaceId: "archiving" },
-        { serverId: "host-a", workspaceId: "live" },
-      ],
-      currentWorkspace: { serverId: "host-a", workspaceId: "live" },
-      availableWorkspaces: [archiving, live, other],
+    const candidates = buildChatSwitcherCandidates({
+      mru: [visit("w1")],
+      current: { serverId: "host-a", workspaceId: "ws", agentId: "w1" },
+      availableChats: chats,
+      limit: 5,
     });
 
-    expect(candidates.map((item) => item.workspaceId)).toEqual(["live", "other"]);
+    expect(candidates.map((item) => item.agentId)).toEqual(["w1", "w4", "w2", "w5", "w3"]);
   });
 
-  it("places currentWorkspace first even if MRU has not recorded it yet", () => {
-    const wsA = makeWorkspace("a", { activityAt: new Date("2026-12-05T01:00:00Z") });
-    const wsB = makeWorkspace("b", { activityAt: new Date("2026-12-05T02:00:00Z") });
-    const wsC = makeWorkspace("c", { activityAt: new Date("2026-12-05T03:00:00Z") });
-
-    const candidates = buildWorkspaceSwitcherCandidates({
-      mru: [
-        { serverId: "host-a", workspaceId: "b" },
-        { serverId: "host-a", workspaceId: "c" },
+  it("drops chats whose workspace is background or archiving, and unknown chats", () => {
+    const candidates = buildChatSwitcherCandidates({
+      mru: [visit("gone"), visit("archiving"), visit("live")],
+      current: null,
+      availableChats: [
+        makeChat("archiving", { archivingAt: "2026-12-05T05:00:00Z" }),
+        makeChat("background", { background: true }),
+        makeChat("live"),
       ],
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
-      availableWorkspaces: [wsA, wsB, wsC],
     });
 
-    expect(candidates.map((item) => item.workspaceId)).toEqual(["a", "b", "c"]);
+    expect(candidates.map((item) => item.agentId)).toEqual(["live"]);
   });
 
-  it("handles cross-host workspaces with identical workspaceId independently", () => {
-    const hostA = makeWorkspace("shared", { serverId: "host-a" });
-    const hostB = makeWorkspace("shared", { serverId: "host-b" });
-
-    const candidates = buildWorkspaceSwitcherCandidates({
-      mru: [
-        { serverId: "host-b", workspaceId: "shared" },
-        { serverId: "host-a", workspaceId: "shared" },
-      ],
-      currentWorkspace: { serverId: "host-b", workspaceId: "shared" },
-      availableWorkspaces: [hostA, hostB],
+  it("keeps chats with the same id on different hosts apart", () => {
+    const candidates = buildChatSwitcherCandidates({
+      mru: [visit("shared", "host-b"), visit("shared", "host-a")],
+      current: null,
+      availableChats: [makeChat("shared"), makeChat("shared", { serverId: "host-b" })],
     });
 
-    expect(candidates.map((item) => item.workspaceKey)).toEqual(["host-b:shared", "host-a:shared"]);
+    expect(candidates.map((item) => item.chatKey)).toEqual(["host-b:shared", "host-a:shared"]);
   });
 
   it("validates live eligibility before committing a frozen candidate", () => {

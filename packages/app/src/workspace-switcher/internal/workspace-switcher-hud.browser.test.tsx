@@ -5,15 +5,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CoreRegistriesProvider } from "@/core-actions/testing";
 import { WorkspaceSwitcherHud } from "./workspace-switcher-hud";
 import { workspaceSwitcherSession } from "./runtime";
-import type { SwitcherWorkspaceCandidate } from "./candidates";
+import type { SwitcherChatCandidate } from "./candidates";
 
-function makeCandidate(id: string, title: string): SwitcherWorkspaceCandidate {
+function makeCandidate(id: string, title: string): SwitcherChatCandidate {
   return {
     serverId: "srv-local",
     workspaceId: id,
     workspaceKey: `srv-local:${id}`,
+    agentId: id,
+    chatKey: `srv-local:${id}`,
     name: title,
     title,
+    chatTitle: title,
     project: { viewKey: "srv-local:proj-1", name: "Paseo", id: "proj-1", repoRoot: "/tmp/paseo" },
     currentBranch: `feat/${id}`,
     prHint: null,
@@ -67,7 +70,7 @@ describe("WorkspaceSwitcherHud focus and ARIA composite-widget behavior", () => 
 
     act(() => {
       workspaceSwitcherSession.openSticky({
-        currentWorkspace: { serverId: "srv-local", workspaceId: "ws-1" },
+        currentWorkspace: { serverId: "srv-local", workspaceId: "ws-1", agentId: "ws-1" },
         getItems: () => candidates,
       });
     });
@@ -116,7 +119,7 @@ describe("WorkspaceSwitcherHud focus and ARIA composite-widget behavior", () => 
     const scratch = { ...makeCandidate("ws-scratch", "Scratch notes"), project: null };
     act(() => {
       workspaceSwitcherSession.openSticky({
-        currentWorkspace: { serverId: "srv-local", workspaceId: "ws-1" },
+        currentWorkspace: { serverId: "srv-local", workspaceId: "ws-1", agentId: "ws-1" },
         getItems: () => [makeCandidate("ws-1", "Workspace One"), scratch],
       });
     });

@@ -123,7 +123,7 @@ import {
   timelineSchema,
   type AgentTimeline,
 } from "./agent/timeline/index.js";
-import { openDaemonDatabase, type DaemonDatabase } from "./database/index.js";
+import { DAEMON_DATABASE_FILE, openDaemonDatabase, type DaemonDatabase } from "./database/index.js";
 import { AgentStorage } from "./agent/agent-storage.js";
 import { attachAgentStoragePersistence } from "./persistence-hooks.js";
 import { createAgentMcpServer, createPaseoMcpServer } from "./agent/mcp-server.js";
@@ -635,7 +635,7 @@ export async function createPaseoDaemon(
   });
   await mkdir(config.paseoHome, { recursive: true });
   const database = openDaemonDatabase({
-    path: path.join(config.paseoHome, "paseo.db"),
+    path: path.join(config.paseoHome, DAEMON_DATABASE_FILE),
     modules: [timelineSchema, agentMessageQueueSchema, agentSubscriptionsSchema, mcpServerSchema],
     logger: rootLogger.child({ module: "database" }),
   });

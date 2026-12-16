@@ -109,6 +109,7 @@ export const zhCN: TranslationResources = {
       recentWorkspaces: "最近的工作区",
       needsYou: "需要你处理",
       recentAgents: "最近的智能体",
+      chatHistory: "聊天记录",
       archivedWorkspaces: "已归档的工作区",
       moreArchivedAgents: "更多已归档的智能体",
       moreArchivedWorkspaces: "更多已归档的工作区",
@@ -3832,8 +3833,8 @@ export const zhCN: TranslationResources = {
     open: "打开",
   },
   workspaceSwitcher: {
-    title: "最近 workspace",
-    empty: "暂无最近 workspace",
+    title: "最近的智能体",
+    empty: "暂无最近的智能体",
     hints: {
       cycleKey: "Tab",
       cycle: "切换",

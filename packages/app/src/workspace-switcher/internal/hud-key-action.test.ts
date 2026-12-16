@@ -168,6 +168,15 @@ describe("resolveSwitcherHudKeyAction", () => {
         usesDesktopBindings: true,
       }),
     ).toMatchObject({ kind: "commit-index", index: 1 });
+
+    expect(
+      resolve({
+        event: keyEvent({ key: "0", code: "Digit0" }),
+        bindings,
+        isMac: false,
+        usesDesktopBindings: true,
+      }),
+    ).toMatchObject({ kind: "commit-index", index: 9 });
   });
 
   it("handles built-in Escape, arrows, Tab, and Web Alt+Backquote bindings", () => {

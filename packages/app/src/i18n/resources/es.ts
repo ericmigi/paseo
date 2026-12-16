@@ -110,6 +110,7 @@ export const es: TranslationResources = {
       recentWorkspaces: "Espacios de trabajo recientes",
       needsYou: "Te necesitan",
       recentAgents: "Agentes recientes",
+      chatHistory: "Historial de chats",
       archivedWorkspaces: "Espacios de trabajo archivados",
       moreArchivedAgents: "Más agentes archivados",
       moreArchivedWorkspaces: "Más espacios de trabajo archivados",
@@ -3955,8 +3956,8 @@ export const es: TranslationResources = {
     open: "Abrir",
   },
   workspaceSwitcher: {
-    title: "Espacios de trabajo recientes",
-    empty: "No hay espacios de trabajo recientes",
+    title: "Agentes recientes",
+    empty: "No hay agentes recientes",
     hints: {
       cycleKey: "Tab",
       cycle: "alternar",

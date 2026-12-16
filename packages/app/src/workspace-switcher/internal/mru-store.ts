@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
 
 export const WORKSPACE_MRU_STORAGE_KEY = "paseo:workspace-mru";
+export const CHAT_MRU_STORAGE_KEY = "paseo:chat-mru";
 const DEFAULT_MAX_MRU_ENTRIES = 40;
 
 export interface WorkspaceMruStorage {
@@ -10,69 +11,67 @@ export interface WorkspaceMruStorage {
   clear(): Promise<void>;
 }
 
+/** A chat the user opened: the agent and the workspace it was open in. */
+export interface ChatVisit extends ActiveWorkspaceSelection {
+  agentId: string;
+}
+
 const WorkspaceMruEntrySchema: z.ZodType<ActiveWorkspaceSelection> = z.strictObject({
   serverId: z.string().trim().min(1),
   workspaceId: z.string().trim().min(1),
 });
 
-const WorkspaceMruListSchema = z.array(WorkspaceMruEntrySchema);
+const ChatMruEntrySchema: z.ZodType<ChatVisit> = z.strictObject({
+  serverId: z.string().trim().min(1),
+  workspaceId: z.string().trim().min(1),
+  agentId: z.string().trim().min(1),
+});
 
-function workspaceSelectionKey(selection: ActiveWorkspaceSelection): string {
-  return `${selection.serverId}:${selection.workspaceId}`;
-}
-
-function normalizeEntry(input: unknown): ActiveWorkspaceSelection | null {
-  const result = WorkspaceMruEntrySchema.safeParse(input);
-  return result.success ? result.data : null;
-}
-
-function dedupeAndCap(
-  entries: readonly ActiveWorkspaceSelection[],
-  maxEntries: number,
-): ActiveWorkspaceSelection[] {
-  const seen = new Set<string>();
-  const result: ActiveWorkspaceSelection[] = [];
-  for (const entry of entries) {
-    const key = workspaceSelectionKey(entry);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(entry);
-    if (result.length >= maxEntries) break;
-  }
-  return result;
-}
-
-function parseStoredOrder(
-  stored: string | null,
-  maxEntries: number,
-): ActiveWorkspaceSelection[] | null {
-  if (!stored) return null;
-  try {
-    const parsed = WorkspaceMruListSchema.safeParse(JSON.parse(stored));
-    if (!parsed.success) return null;
-    return dedupeAndCap(parsed.data, maxEntries);
-  } catch {
-    return null;
-  }
-}
-
-export interface WorkspaceMruStore {
-  getOrder(): readonly ActiveWorkspaceSelection[];
-  recordVisit(selection: ActiveWorkspaceSelection): void;
+export interface MruStore<T> {
+  getOrder(): readonly T[];
+  recordVisit(entry: T): void;
   hydrate(): Promise<void>;
   isHydrated(): boolean;
   subscribe(listener: () => void): () => void;
 }
 
-export function createWorkspaceMruStore(
+export type WorkspaceMruStore = MruStore<ActiveWorkspaceSelection>;
+
+function createMruStore<T>(
   storage: WorkspaceMruStorage,
+  entry: { schema: z.ZodType<T>; keyOf: (value: T) => string },
   options?: { maxEntries?: number },
-): WorkspaceMruStore {
+): MruStore<T> {
   const maxEntries = Math.max(1, options?.maxEntries ?? DEFAULT_MAX_MRU_ENTRIES);
-  let order: ActiveWorkspaceSelection[] = [];
+  const listSchema = z.array(entry.schema);
+  let order: T[] = [];
   let hydrated = false;
   let hydrationPromise: Promise<void> | null = null;
   const listeners = new Set<() => void>();
+
+  function dedupeAndCap(entries: readonly T[]): T[] {
+    const seen = new Set<string>();
+    const result: T[] = [];
+    for (const value of entries) {
+      const key = entry.keyOf(value);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(value);
+      if (result.length >= maxEntries) break;
+    }
+    return result;
+  }
+
+  function parseStoredOrder(stored: string | null): T[] | null {
+    if (!stored) return null;
+    try {
+      const parsed = listSchema.safeParse(JSON.parse(stored));
+      if (!parsed.success) return null;
+      return dedupeAndCap(parsed.data);
+    } catch {
+      return null;
+    }
+  }
 
   function notify() {
     for (const listener of listeners) {
@@ -80,22 +79,19 @@ export function createWorkspaceMruStore(
     }
   }
 
-  function persist(next: readonly ActiveWorkspaceSelection[]) {
+  function persist(next: readonly T[]) {
     void storage.write(JSON.stringify(next)).catch(() => {});
   }
 
-  function recordVisit(selection: ActiveWorkspaceSelection) {
-    const normalized = normalizeEntry(selection);
-    if (!normalized) return;
+  function recordVisit(value: T) {
+    const result = entry.schema.safeParse(value);
+    if (!result.success) return;
+    const normalized = result.data;
     const head = order[0];
-    if (
-      head &&
-      head.serverId === normalized.serverId &&
-      head.workspaceId === normalized.workspaceId
-    ) {
+    if (head && entry.keyOf(head) === entry.keyOf(normalized)) {
       return;
     }
-    order = dedupeAndCap([normalized, ...order], maxEntries);
+    order = dedupeAndCap([normalized, ...order]);
     notify();
     persist(order);
   }
@@ -105,7 +101,7 @@ export function createWorkspaceMruStore(
     hydrationPromise = storage
       .read()
       .then((stored) => {
-        const parsed = parseStoredOrder(stored, maxEntries);
+        const parsed = parseStoredOrder(stored);
         if (stored !== null && parsed === null) {
           if (order.length > 0) {
             persist(order);
@@ -116,7 +112,7 @@ export function createWorkspaceMruStore(
         }
         if (!parsed || parsed.length === 0) return;
         const hadPreHydrationVisits = order.length > 0;
-        order = dedupeAndCap([...order, ...parsed], maxEntries);
+        order = dedupeAndCap([...order, ...parsed]);
         if (hadPreHydrationVisits) {
           persist(order);
         }
@@ -142,4 +138,30 @@ export function createWorkspaceMruStore(
       };
     },
   };
+}
+
+export function createWorkspaceMruStore(
+  storage: WorkspaceMruStorage,
+  options?: { maxEntries?: number },
+): WorkspaceMruStore {
+  return createMruStore(
+    storage,
+    {
+      schema: WorkspaceMruEntrySchema,
+      keyOf: (selection) => `${selection.serverId}:${selection.workspaceId}`,
+    },
+    options,
+  );
+}
+
+/** Keyed by agent alone: a chat moved to another workspace replaces its old entry. */
+export function createChatMruStore(
+  storage: WorkspaceMruStorage,
+  options?: { maxEntries?: number },
+): MruStore<ChatVisit> {
+  return createMruStore(
+    storage,
+    { schema: ChatMruEntrySchema, keyOf: (visit) => `${visit.serverId}:${visit.agentId}` },
+    options,
+  );
 }

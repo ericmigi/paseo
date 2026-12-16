@@ -1,5 +1,6 @@
 import {
   moveActiveResultId,
+  defaultActiveResultId,
   preserveActiveResultId,
   type CommandCenterListProjection,
   type CommandCenterResult,
@@ -122,7 +123,7 @@ export function createCommandCenterInteraction(scrollToOffset: (offset: number) 
   function settleProjection(input: ResultsInput, resetPointerHover = false) {
     if (!projection || (deferSelectionWhileLoading && loading)) return;
     let nextActiveId = followingFirst
-      ? (projection.selectableResults[0]?.id ?? null)
+      ? defaultActiveResultId(projection.selectableResults)
       : preserveActiveResultId(snapshot.activeId, projection.selectableResults);
     if (pendingMoves.length > 0) {
       const queuedMoves = pendingMoves.splice(0);

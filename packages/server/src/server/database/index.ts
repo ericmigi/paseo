@@ -1,3 +1,6 @@
+/** The daemon database file inside `PASEO_HOME`. */
+export const DAEMON_DATABASE_FILE = "paseo.db";
+
 export {
   DatabaseClosedError,
   DatabaseOpenError,

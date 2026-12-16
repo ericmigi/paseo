@@ -1,15 +1,20 @@
 import { selectPrHintFromStatus } from "@/git/pr-hint";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
-import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import { buildProjects, type WorkspaceSummary } from "@/utils/projects";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
+import { resolveAgentLabel } from "@/panels/tab-labels";
+import { isWorkspaceRootAgent } from "@/subagents/workspace-root-policy";
+import { agentActivityAt } from "@/utils/agent-activity";
 import {
-  buildWorkspaceSwitcherCandidates,
+  buildChatSwitcherCandidates,
   isWorkspaceCandidateEligible,
+  type SwitcherChatCandidate,
+  type SwitcherSelection,
   type SwitcherWorkspaceCandidate,
   type SwitcherWorkspaceProject,
 } from "./candidates";
+import type { ChatVisit } from "./mru-store";
 
 function toCandidate(input: {
   serverId: string;
@@ -94,9 +99,38 @@ function readLiveWorkspaceCandidates(): SwitcherWorkspaceCandidate[] {
   return candidates;
 }
 
-export function isWorkspaceCandidateStillLive(target: ActiveWorkspaceSelection): boolean {
-  const workspaces = useSessionStore.getState().sessions[target.serverId]?.workspaces;
+/** Root chats of every listed workspace, each carrying its workspace's fields. */
+function readLiveChatCandidates(): SwitcherChatCandidate[] {
+  const workspaceByKey = new Map(
+    readLiveWorkspaceCandidates().map((workspace) => [workspace.workspaceKey, workspace]),
+  );
+  const chats: SwitcherChatCandidate[] = [];
+  for (const [serverId, session] of Object.entries(useSessionStore.getState().sessions)) {
+    for (const agent of session.agents.values()) {
+      if (agent.archivedAt || agent.background || !agent.workspaceId) continue;
+      const workspace = workspaceByKey.get(`${serverId}:${agent.workspaceId}`);
+      const parent = agent.parentAgentId ? session.agents.get(agent.parentAgentId) : undefined;
+      if (!workspace || !isWorkspaceRootAgent(agent, parent)) continue;
+      chats.push({
+        ...workspace,
+        agentId: agent.id,
+        chatKey: `${serverId}:${agent.id}`,
+        chatTitle: resolveAgentLabel(agent.title) || agent.id,
+        activityAt: agentActivityAt(agent),
+      });
+    }
+  }
+  return chats;
+}
+
+export function isWorkspaceCandidateStillLive(target: SwitcherSelection): boolean {
+  const session = useSessionStore.getState().sessions[target.serverId];
+  const workspaces = session?.workspaces;
   if (!workspaces) return false;
+  if (target.agentId) {
+    const agent = session.agents.get(target.agentId);
+    if (!agent || agent.archivedAt) return false;
+  }
   const mapKey = resolveWorkspaceMapKeyByIdentity({
     workspaces,
     workspaceId: target.workspaceId,
@@ -110,14 +144,14 @@ export function isWorkspaceCandidateStillLive(target: ActiveWorkspaceSelection):
 }
 
 export function readWorkspaceSwitcherCandidates(input: {
-  mru: readonly ActiveWorkspaceSelection[];
-  currentWorkspace: ActiveWorkspaceSelection | null;
+  mru: readonly ChatVisit[];
+  current: SwitcherSelection | null;
   limit?: number;
-}): SwitcherWorkspaceCandidate[] {
-  return buildWorkspaceSwitcherCandidates({
+}): SwitcherChatCandidate[] {
+  return buildChatSwitcherCandidates({
     mru: input.mru,
-    currentWorkspace: input.currentWorkspace,
-    availableWorkspaces: readLiveWorkspaceCandidates(),
+    current: input.current,
+    availableChats: readLiveChatCandidates(),
     limit: input.limit,
   });
 }

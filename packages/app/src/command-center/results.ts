@@ -514,12 +514,20 @@ export function projectCommandCenterRows(
   return { rows, selectableResults, rowIndexByResultId, offsets };
 }
 
+/**
+ * The row the cursor starts on: the first workspace, even when actions or plugin rows rank above
+ * it, since opening a workspace is what a search is for. Lists without workspaces start at the top.
+ */
+export function defaultActiveResultId(results: readonly CommandCenterResult[]): string | null {
+  return (results.find((result) => result.kind === "workspace") ?? results[0])?.id ?? null;
+}
+
 export function preserveActiveResultId(
   activeId: string | null,
   results: readonly CommandCenterResult[],
 ): string | null {
   if (activeId && results.some((result) => result.id === activeId)) return activeId;
-  return results[0]?.id ?? null;
+  return defaultActiveResultId(results);
 }
 
 export function moveActiveResultId(

@@ -107,6 +107,7 @@ export const en = {
       recentWorkspaces: "Recent workspaces",
       needsYou: "Needs you",
       recentAgents: "Recent agents",
+      chatHistory: "Chat history",
       archivedWorkspaces: "Archived workspaces",
       moreArchivedAgents: "More archived agents",
       moreArchivedWorkspaces: "More archived workspaces",
@@ -4043,8 +4044,8 @@ export const en = {
     open: "Open",
   },
   workspaceSwitcher: {
-    title: "Recent workspaces",
-    empty: "No recent workspaces",
+    title: "Recent agents",
+    empty: "No recent agents",
     hints: {
       cycleKey: "Tab",
       cycle: "cycle",

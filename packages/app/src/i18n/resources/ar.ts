@@ -109,6 +109,7 @@ export const ar: TranslationResources = {
       recentWorkspaces: "مساحات العمل الأخيرة",
       needsYou: "بانتظارك",
       recentAgents: "الوكلاء الأخيرون",
+      chatHistory: "سجل المحادثات",
       archivedWorkspaces: "مساحات العمل المؤرشفة",
       moreArchivedAgents: "المزيد من الوكلاء المؤرشفين",
       moreArchivedWorkspaces: "المزيد من مساحات العمل المؤرشفة",
@@ -3930,8 +3931,8 @@ export const ar: TranslationResources = {
     open: "فتح",
   },
   workspaceSwitcher: {
-    title: "مساحات العمل الأخيرة",
-    empty: "لا توجد مساحات عمل حديثة",
+    title: "الوكلاء الأخيرون",
+    empty: "لا يوجد وكلاء حديثون",
     hints: {
       cycleKey: "Tab",
       cycle: "تنقل",

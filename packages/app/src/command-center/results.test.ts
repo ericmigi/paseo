@@ -3,6 +3,7 @@ import type { CommandCenterContribution } from "./contributions";
 import { COMMAND_CENTER_LIST_METRICS } from "./list-metrics";
 import {
   buildContributionSections,
+  defaultActiveResultId,
   joinSubtitleParts,
   moveActiveResultId,
   moveForArrowKey,
@@ -290,6 +291,18 @@ describe("Command Center result projection", () => {
     expect(preserveActiveResultId(second.id, [first, second])).toBe(second.id);
     expect(preserveActiveResultId("missing", [first, second])).toBe(first.id);
     expect(preserveActiveResultId(first.id, [])).toBeNull();
+  });
+
+  it("starts the cursor on the first workspace, below any actions ranked above it", () => {
+    const actionRow = {
+      kind: "contribution" as const,
+      id: "action:new-agent",
+      contribution: contribution({ id: "new-agent", group: "Actions", groupRank: 0 }),
+    };
+    const first = workspace("workspace:first");
+    expect(defaultActiveResultId([actionRow, first, workspace("workspace:second")])).toBe(first.id);
+    expect(defaultActiveResultId([actionRow])).toBe(actionRow.id);
+    expect(preserveActiveResultId("missing", [actionRow, first])).toBe(first.id);
   });
 
   it("wraps keyboard selection in both directions", () => {

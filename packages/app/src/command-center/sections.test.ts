@@ -105,6 +105,7 @@ const TITLES = {
   files: "Files",
   needsYou: "Needs you",
   recentAgents: "Recent agents",
+  chatHistory: "Chat history",
 };
 
 function liveAgent(
@@ -176,6 +177,7 @@ function listed(
     archivedAgentsExpanded?: boolean;
     /** Workspace IDs this device visited on `server`, most recent first. */
     visitedIds?: readonly string[];
+    chatMatches?: readonly CommandCenterAgentResult[];
   } = {},
 ) {
   const sections = buildCommandCenterSections({
@@ -196,6 +198,7 @@ function listed(
       : contributions,
     files: [file],
     agents,
+    chatMatches: options.chatMatches ?? [],
     titles: TITLES,
   });
   return projectCommandCenterRows(sections, COMMAND_CENTER_LIST_METRICS.desktop).rows.map((row) =>
@@ -204,6 +207,17 @@ function listed(
 }
 
 describe("command center tabs", () => {
+  it("lists chats whose history matches the query after workspaces, only while typing", () => {
+    const match = { ...liveAgent("deep", { minutesAgo: 1 }), id: "chat-history:server:deep" };
+    expect(listed("recent", "", { chatMatches: [match] })).not.toContain("# Chat history");
+    expect(listed("recent", "refund", { chatMatches: [match] }).slice(-2)).toEqual([
+      "# Chat history",
+      "chat-history:server:deep",
+    ]);
+    const all = listed("all", "refund", { chatMatches: [match] });
+    expect(all.indexOf("# Chat history")).toBeGreaterThan(all.indexOf("# Workspaces"));
+  });
+
   it("Recent lists agents waiting on the user first, each list newest first", () => {
     expect(listed("recent", "")).toEqual([
       "# Needs you",
@@ -511,6 +525,7 @@ describe("command center archived previews", () => {
         contributions,
         files: [],
         agents: [],
+        chatMatches: [],
         titles: TITLES,
       }),
       COMMAND_CENTER_LIST_METRICS.desktop,
@@ -675,6 +690,7 @@ describe("command center archived tab", () => {
         contributions: [],
         files: [],
         agents: [],
+        chatMatches: [],
         titles: TITLES,
       }),
       COMMAND_CENTER_LIST_METRICS.desktop,

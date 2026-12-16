@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRecordingCoreRegistries } from "@/core-actions/testing";
-import type { SwitcherWorkspaceCandidate } from "@/workspace-switcher/internal/candidates";
+import type { SwitcherChatCandidate } from "@/workspace-switcher/internal/candidates";
 import { createWorkspaceSwitcherSession } from "@/workspace-switcher/internal/session";
 import { createKeyboardPipeline } from "./internal/pipeline";
 import { overlays } from "./internal/overlays";
@@ -52,11 +52,14 @@ function attachGpuiShortcuts(isMac: boolean) {
   };
 }
 
-function workspaceCandidate(id: string): SwitcherWorkspaceCandidate {
+function workspaceCandidate(id: string): SwitcherChatCandidate {
   return {
     serverId: "host-a",
     workspaceId: id,
     workspaceKey: `host-a:${id}`,
+    agentId: id,
+    chatKey: `host-a:${id}`,
+    chatTitle: `Chat ${id}`,
     name: `Workspace ${id}`,
     title: `Workspace ${id}`,
     project: { viewKey: "proj-1", name: "paseo", id: "proj-1", repoRoot: "/repo" },
@@ -128,7 +131,7 @@ describe("GPUI keyboard shortcuts", () => {
     session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => [workspaceCandidate("a"), workspaceCandidate("b")],
     });
     expect(session.getSnapshot().phase).toBe("pending");

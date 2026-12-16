@@ -23,7 +23,9 @@ import {
 } from "./session/workspace-base-branch/service.js";
 import type { WorkspaceBaseBranchSetRequest } from "@getpaseo/protocol/messages";
 
+import { searchAgentHistory } from "./agent/chat-search/history-search.js";
 import { searchTimeline } from "./agent/chat-search/index.js";
+import { DAEMON_DATABASE_FILE } from "./database/index.js";
 import type { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { BrowserAutomationHostCapabilitySchema } from "@getpaseo/protocol/browser-automation/capabilities";
 import type {
@@ -3647,6 +3649,8 @@ export class Session {
         return this.handleAgentTimelineAppendRequest(msg);
       case "agent.timeline.search.request":
         return this.handleAgentTimelineSearchRequest(msg, source);
+      case "agent.history.search.request":
+        return this.handleAgentHistorySearchRequest(msg, source);
       case "agent.timeline.list_prompts.request":
         return this.handleAgentTimelineListPromptsRequest(msg, source);
       case "agent.provider_subagents.list.request":
@@ -10001,6 +10005,31 @@ export class Session {
       type: "agent.timeline.append.response",
       payload: { requestId: msg.requestId, seq, epoch: this.wireEpoch(epoch, retirementCount) },
     });
+  }
+
+  private async handleAgentHistorySearchRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.history.search.request" }>,
+    source?: object,
+  ): Promise<void> {
+    let matches: Awaited<ReturnType<typeof searchAgentHistory>> = [];
+    let error: string | null = null;
+    try {
+      matches = await searchAgentHistory({
+        databasePath: join(this.paseoHome, DAEMON_DATABASE_FILE),
+        query: msg.query,
+        limit: msg.limit,
+        agentIds: msg.agentIds,
+      });
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
+    }
+    this.emitForSource(
+      {
+        type: "agent.history.search.response",
+        payload: { requestId: msg.requestId, matches, error },
+      },
+      source,
+    );
   }
 
   private async handleAgentTimelineSearchRequest(

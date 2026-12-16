@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SwitcherWorkspaceCandidate } from "./candidates";
+import type { SwitcherChatCandidate } from "./candidates";
 import {
   createWorkspaceSwitcherSession,
   WORKSPACE_SWITCHER_HOLD_DELAY_MS,
@@ -44,13 +44,16 @@ class FakeScheduler implements SwitcherTimerScheduler {
   }
 }
 
-function item(id: string): SwitcherWorkspaceCandidate {
+function item(id: string): SwitcherChatCandidate {
   return {
     serverId: "host-a",
     workspaceId: id,
     workspaceKey: `host-a:${id}`,
+    agentId: id,
+    chatKey: `host-a:${id}`,
     name: `Workspace ${id}`,
     title: `Workspace ${id}`,
+    chatTitle: `Chat ${id}`,
     project: { viewKey: "proj-1", name: "paseo", id: "proj-1", repoRoot: "/repo" },
     currentBranch: `feat/${id}`,
     prHint: null,
@@ -62,6 +65,23 @@ function item(id: string): SwitcherWorkspaceCandidate {
 }
 
 describe("workspace switcher session", () => {
+  it("with a terminal tab focused, starts on the workspace's own chat", () => {
+    const session = createWorkspaceSwitcherSession({
+      scheduler: new FakeScheduler(),
+      onCommit: () => {},
+    });
+    const started = session.triggerCycle({
+      delta: 1,
+      releaseModifier: "Control",
+      // No chat on screen in workspace "a".
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: null },
+      getItems: () => [item("a")],
+    });
+
+    expect(started).toBe(true);
+    expect(session.getSnapshot().selectedIndex).toBe(0);
+  });
+
   it("commits previous workspace on fast tap-release before hold delay with zero HUD paint", () => {
     const scheduler = new FakeScheduler();
     const committed: string[] = [];
@@ -76,7 +96,7 @@ describe("workspace switcher session", () => {
     const started = session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => items,
     });
 
@@ -114,7 +134,7 @@ describe("workspace switcher session", () => {
     session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => items,
     });
 
@@ -168,7 +188,7 @@ describe("workspace switcher session", () => {
     session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => items,
     });
 
@@ -176,7 +196,7 @@ describe("workspace switcher session", () => {
     session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => [item("c"), item("a"), item("b")], // Must NOT overwrite frozen snapshot
     });
 
@@ -198,7 +218,7 @@ describe("workspace switcher session", () => {
     session.triggerCycle({
       delta: -1,
       releaseModifier: "Alt",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => [item("a"), item("b"), item("c")],
     });
     scheduler.advanceBy(WORKSPACE_SWITCHER_HOLD_DELAY_MS);
@@ -238,7 +258,7 @@ describe("workspace switcher session", () => {
     session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => [item("a"), item("b")],
     });
 
@@ -266,7 +286,7 @@ describe("workspace switcher session", () => {
     session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => [item("a"), item("b"), item("c")],
     });
     scheduler.advanceBy(WORKSPACE_SWITCHER_HOLD_DELAY_MS);
@@ -290,7 +310,7 @@ describe("workspace switcher session", () => {
     session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => [item("a"), item("b")],
     });
     session.cancel();
@@ -301,7 +321,7 @@ describe("workspace switcher session", () => {
     session.triggerCycle({
       delta: 1,
       releaseModifier: "Control",
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => [item("a"), item("b")],
     });
     scheduler.advanceBy(WORKSPACE_SWITCHER_HOLD_DELAY_MS);
@@ -319,7 +339,7 @@ describe("workspace switcher session", () => {
     });
 
     session.openSticky({
-      currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+      currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
       getItems: () => [item("a"), item("b")],
     });
 
@@ -355,7 +375,7 @@ describe("workspace switcher session", () => {
       session.triggerCycle({
         delta: 1,
         releaseModifier: "Control",
-        currentWorkspace: { serverId: "host-a", workspaceId: "a" },
+        currentWorkspace: { serverId: "host-a", workspaceId: "a", agentId: "a" },
         getItems: () => [item("a")],
       }),
     ).toBe(false);

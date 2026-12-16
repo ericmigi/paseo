@@ -39,6 +39,7 @@ export interface CommandCenterSectionTitles {
   files: string;
   needsYou: string;
   recentAgents: string;
+  chatHistory: string;
 }
 
 export interface CommandCenterSectionsInput {
@@ -81,6 +82,8 @@ export interface CommandCenterSectionsInput {
   files: readonly CommandCenterFileResult[];
   /** Live agents on every host, in any order. Recent lists them. */
   agents: readonly CommandCenterAgentResult[];
+  /** Chats whose messages contain the query, matched by the hosts; newest match first. */
+  chatMatches: readonly CommandCenterAgentResult[];
   titles: CommandCenterSectionTitles;
 }
 
@@ -251,6 +254,20 @@ function recentAgentSections(input: CommandCenterSectionsInput): CommandCenterRe
   ].filter((section) => section.results.length > 0);
 }
 
+/** Matched by the hosts, so unscored: pinned after the workspaces. Only while typing. */
+function chatHistorySection(input: CommandCenterSectionsInput): CommandCenterResultSection[] {
+  if (!input.query.trim() || input.chatMatches.length === 0) return [];
+  return [
+    {
+      id: "chat-history",
+      band: PINNED_SECTION_BAND,
+      rank: 3,
+      title: input.titles.chatHistory,
+      results: [...input.chatMatches],
+    },
+  ];
+}
+
 function present(section: CommandCenterResultSection | null): CommandCenterResultSection[] {
   return section ? [section] : [];
 }
@@ -276,7 +293,12 @@ export function buildCommandCenterSections(
     case "all": {
       const actions = buildContributionSections(input.contributions, input.query);
       if (input.query.trim()) {
-        return [...actions, workspacesSection(input), ...archivedSections(input)];
+        return [
+          ...actions,
+          workspacesSection(input),
+          ...chatHistorySection(input),
+          ...archivedSections(input),
+        ];
       }
       const archivedPreview = archivedPreviewSection({
         workspaces: input.archivedPreview,
@@ -289,7 +311,7 @@ export function buildCommandCenterSections(
       return [recentWorkspacesSection(input), ...present(archivedPreview), ...actions];
     }
     case "recent":
-      return recentAgentSections(input);
+      return [...recentAgentSections(input), ...chatHistorySection(input)];
     case "workspaces": {
       if (input.query.trim()) return [workspacesSection(input), ...archivedSections(input)];
       const archivedPreview = archivedPreviewSection({

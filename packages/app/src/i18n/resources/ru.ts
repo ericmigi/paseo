@@ -110,6 +110,7 @@ export const ru: TranslationResources = {
       recentWorkspaces: "Недавние рабочие пространства",
       needsYou: "Ждут вас",
       recentAgents: "Недавние агенты",
+      chatHistory: "История чатов",
       archivedWorkspaces: "Архивные рабочие пространства",
       moreArchivedAgents: "Другие архивные агенты",
       moreArchivedWorkspaces: "Другие архивные рабочие пространства",
@@ -3953,8 +3954,8 @@ export const ru: TranslationResources = {
     open: "Открыть",
   },
   workspaceSwitcher: {
-    title: "Недавние рабочие пространства",
-    empty: "Нет недавних рабочих пространств",
+    title: "Недавние агенты",
+    empty: "Нет недавних агентов",
     hints: {
       cycleKey: "Tab",
       cycle: "выбор",

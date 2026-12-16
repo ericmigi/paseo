@@ -455,6 +455,13 @@ export const CORE_BINDINGS: readonly KeybindingInput[] = [
     combo: "Cmd+H",
     when: { mac: true, desktop: true, native: false },
   },
+  // iPadOS owns Cmd+H (Home), so a hardware keyboard on iPad or iPhone uses Cmd+J.
+  {
+    id: "command-center-recent-cmd-j-native",
+    actionId: "paseo/command-center.recent",
+    combo: "Cmd+J",
+    when: { mac: true, native: true },
+  },
   {
     id: "command-center-recent-ctrl-h-non-mac",
     actionId: "paseo/command-center.recent",

@@ -1,3 +1,4 @@
+import { recordChatVisit } from "@/workspace-switcher/mru";
 import {
   AdaptiveWorkspaceChrome,
   type WorkspaceCompactHeaderTabs,
@@ -1574,11 +1575,19 @@ function WorkspaceScreenContent({
     }
     setFocusedAgentId(normalizedServerId, focusedPaneAgentId);
     setFocusedTerminalId(normalizedServerId, focusedPaneTerminalId);
+    if (focusedPaneAgentId) {
+      recordChatVisit({
+        serverId: normalizedServerId,
+        workspaceId: normalizedWorkspaceId,
+        agentId: focusedPaneAgentId,
+      });
+    }
   }, [
     focusedPaneAgentId,
     focusedPaneTerminalId,
     isPaneRouteFocused,
     normalizedServerId,
+    normalizedWorkspaceId,
     setFocusedAgentId,
     setFocusedTerminalId,
   ]);

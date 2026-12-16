@@ -190,6 +190,7 @@ const TITLES = {
   recentlyArchived: "Recently archived",
   needsYou: "Needs you",
   recentAgents: "Recent agents",
+  chatHistory: "Chat history",
 };
 
 function showAllRow(id: string): CommandCenterShowAllResult {
@@ -347,6 +348,7 @@ export function openSearch(...sources: SearchSource<TestScope, TestValue>[]): Op
             contributions: [],
             files: [],
             agents: [],
+            chatMatches: [],
             titles: TITLES,
           }),
           metrics,

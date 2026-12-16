@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { NoProjectFolderIcon } from "@/components/icons/no-project-folder-icon";
 import GitBranch from "lucide-react-native/icons/git-branch";
@@ -45,8 +45,9 @@ import type { Theme } from "@/styles/theme";
 import { formatShortcut } from "@/utils/format-shortcut";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 import { getShortcutOs } from "@/utils/shortcut-platform";
-import { useWorkspaceStatus } from "@/workspace-status";
-import type { SwitcherWorkspaceCandidate } from "./candidates";
+import { useSessionStore } from "@/stores/session-store";
+import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
+import type { SwitcherChatCandidate, SwitcherWorkspaceCandidate } from "./candidates";
 import { resolveSwitcherHudKeyAction } from "./hud-key-action";
 import {
   getWorkspaceSwitcherSnapshot,
@@ -66,6 +67,11 @@ const SWITCHER_OVERLAY_KEYS = [
   "3",
   "4",
   "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "0",
 ] as const;
 
 const PROJECT_ICON_SIZE = 22;
@@ -270,10 +276,15 @@ export function WorkspaceSwitcherHud() {
                 <Text style={styles.emptyText}>{t("workspaceSwitcher.empty")}</Text>
               </View>
             ) : (
-              <View style={styles.list} testID="workspace-switcher-list">
+              // Ten rows outgrow a short window; the list scrolls and the footer stays.
+              <ScrollView
+                style={styles.listScroll}
+                contentContainerStyle={styles.list}
+                testID="workspace-switcher-list"
+              >
                 {snapshot.items.map((item, index) => (
                   <WorkspaceSwitcherRow
-                    key={item.workspaceKey}
+                    key={item.chatKey}
                     rowId={`${rowIdPrefix}-row-${index}`}
                     item={item}
                     index={index}
@@ -289,7 +300,7 @@ export function WorkspaceSwitcherHud() {
                     onCommit={commitIndex}
                   />
                 ))}
-              </View>
+              </ScrollView>
             )}
 
             {shortcutsAvailable && snapshot.items.length > 0 ? (
@@ -298,7 +309,7 @@ export function WorkspaceSwitcherHud() {
                   <FooterHint keyLabel={cycleKeyLabel} label={t("workspaceSwitcher.hints.cycle")} />
                   {snapshot.items.length > 1 ? (
                     <FooterHint
-                      keyLabel={`1–${snapshot.items.length}`}
+                      keyLabel={`1–${snapshot.items.length % 10}`}
                       label={t("workspaceSwitcher.hints.jump")}
                     />
                   ) : null}
@@ -374,7 +385,7 @@ const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
   onCommit,
 }: {
   rowId: string;
-  item: SwitcherWorkspaceCandidate;
+  item: SwitcherChatCandidate;
   index: number;
   selected: boolean;
   showKeycap: boolean;
@@ -384,13 +395,16 @@ const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
   onCommit: (index: number) => void;
 }) {
   const [isHovered, setIsHovered] = useState(false);
-  const statusBucket = useWorkspaceStatus(item.serverId, item.workspaceId);
+  const statusBucket = useSessionStore((state) => {
+    const agent = state.sessions[item.serverId]?.agents.get(item.agentId);
+    return agent ? deriveSidebarStateBucket(agent) : "done";
+  });
 
   const handlePointerEnter = useCallback(() => setIsHovered(true), []);
   const handlePointerLeave = useCallback(() => setIsHovered(false), []);
   const handlePress = useCallback(() => onCommit(index), [index, onCommit]);
 
-  const primaryLabel =
+  const workspaceLabel =
     workspaceTitleSource === "branch" ? (item.currentBranch ?? item.title) : item.title;
   let backdrop: SurfaceBackdrop = "surface0";
   let rowStateStyle = null;
@@ -403,7 +417,7 @@ const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
   }
   const showBranch = Boolean(
     item.currentBranch &&
-    (workspaceTitleSource !== "branch" || item.currentBranch !== primaryLabel),
+    (workspaceTitleSource !== "branch" || item.currentBranch !== workspaceLabel),
   );
   const prNumber = item.prHint?.number ?? item.changeRequestNumber;
   const accessibilityState = useMemo(() => ({ selected }), [selected]);
@@ -420,7 +434,7 @@ const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
         accessibilityState={accessibilityState}
         aria-selected={selected}
         tabIndex={isWeb ? -1 : undefined}
-        testID={`workspace-switcher-row-${item.workspaceKey}`}
+        testID={`workspace-switcher-row-${item.chatKey}`}
         onPress={handlePress}
         style={[styles.row, rowStateStyle]}
         highlightStyle={styles.rowPressed}
@@ -433,9 +447,10 @@ const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
 
         <View style={styles.contentColumn}>
           <Text style={styles.rowTitle} numberOfLines={1}>
-            {primaryLabel}
+            {item.chatTitle}
           </Text>
           <SwitcherRowMeta
+            workspaceName={workspaceLabel}
             projectName={item.project?.name ?? null}
             branch={showBranch ? item.currentBranch : null}
             prNumber={prNumber}
@@ -452,7 +467,7 @@ const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
               testID={`workspace-switcher-keycap-${index + 1}`}
             >
               <Text style={[styles.keycapText, selected && styles.keycapTextSelected]}>
-                {index + 1}
+                {(index + 1) % 10}
               </Text>
             </View>
           ) : null}
@@ -488,21 +503,32 @@ function SwitcherRowProjectIcon({
   );
 }
 
-// Project, branch, pull request and host, each shown only when known, with a dot between them.
+// Workspace, then project, branch, pull request and host when known, with a dot between them.
 function SwitcherRowMeta({
+  workspaceName,
   projectName,
   branch,
   prNumber,
   prHint,
   hostBadge,
 }: {
+  workspaceName: string;
   projectName: string | null;
   branch: string | null;
   prNumber: number | null;
   prHint: SwitcherWorkspaceCandidate["prHint"];
   hostBadge: HostBadgeModel | null;
 }) {
-  const parts: { key: string; node: ReactNode }[] = [];
+  const parts: { key: string; node: ReactNode }[] = [
+    {
+      key: "workspace",
+      node: (
+        <Text style={[styles.metaText, styles.metaShrink]} numberOfLines={1}>
+          {workspaceName}
+        </Text>
+      ),
+    },
+  ];
   if (projectName) {
     parts.push({
       key: "project",
@@ -569,6 +595,7 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    paddingTop: theme.spacing[4],
     paddingBottom: theme.spacing[16],
     paddingHorizontal: theme.spacing[4],
   },
@@ -579,6 +606,7 @@ const styles = StyleSheet.create((theme) => ({
   card: {
     width: 520,
     maxWidth: "100%",
+    maxHeight: "100%",
     borderWidth: 1,
     borderColor: theme.colors.borderAccent,
     borderRadius: theme.borderRadius.xl,
@@ -596,6 +624,9 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.medium,
     lineHeight: 16,
+  },
+  listScroll: {
+    flexShrink: 1,
   },
   list: {
     paddingHorizontal: theme.spacing[2],
@@ -655,6 +686,10 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     lineHeight: 16,
     flexShrink: 0,
+  },
+  metaShrink: {
+    flexShrink: 1,
+    minWidth: 0,
   },
   metaSeparator: {
     color: theme.colors.foregroundExtraMuted,

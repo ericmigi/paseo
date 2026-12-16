@@ -109,6 +109,7 @@ export const ko: TranslationResources = {
       recentWorkspaces: "최근 워크스페이스",
       needsYou: "확인 필요",
       recentAgents: "최근 에이전트",
+      chatHistory: "채팅 기록",
       archivedWorkspaces: "보관된 워크스페이스",
       moreArchivedAgents: "보관된 에이전트 더 보기",
       moreArchivedWorkspaces: "보관된 워크스페이스 더 보기",
@@ -3965,8 +3966,8 @@ export const ko: TranslationResources = {
     open: "열기",
   },
   workspaceSwitcher: {
-    title: "최근 워크스페이스",
-    empty: "최근 워크스페이스 없음",
+    title: "최근 에이전트",
+    empty: "최근 에이전트 없음",
     hints: {
       cycleKey: "Tab",
       cycle: "이동",

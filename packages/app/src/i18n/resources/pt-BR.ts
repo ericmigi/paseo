@@ -110,6 +110,7 @@ export const ptBR: TranslationResources = {
       recentWorkspaces: "Espaços de trabalho recentes",
       needsYou: "Precisam de você",
       recentAgents: "Agentes recentes",
+      chatHistory: "Histórico de conversas",
       archivedWorkspaces: "Espaços de trabalho arquivados",
       moreArchivedAgents: "Mais agentes arquivados",
       moreArchivedWorkspaces: "Mais espaços de trabalho arquivados",
@@ -3936,8 +3937,8 @@ export const ptBR: TranslationResources = {
     open: "Abrir",
   },
   workspaceSwitcher: {
-    title: "Workspaces recentes",
-    empty: "Nenhum workspace recente",
+    title: "Agentes recentes",
+    empty: "Nenhum agente recente",
     hints: {
       cycleKey: "Tab",
       cycle: "alternar",

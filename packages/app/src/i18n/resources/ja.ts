@@ -110,6 +110,7 @@ export const ja: TranslationResources = {
       recentWorkspaces: "最近のワークスペース",
       needsYou: "対応が必要",
       recentAgents: "最近のエージェント",
+      chatHistory: "チャット履歴",
       archivedWorkspaces: "アーカイブ済みのワークスペース",
       moreArchivedAgents: "その他のアーカイブ済みエージェント",
       moreArchivedWorkspaces: "その他のアーカイブ済みワークスペース",
@@ -3916,8 +3917,8 @@ export const ja: TranslationResources = {
     open: "開く",
   },
   workspaceSwitcher: {
-    title: "最近のワークスペース",
-    empty: "最近のワークスペースはありません",
+    title: "最近のエージェント",
+    empty: "最近のエージェントはありません",
     hints: {
       cycleKey: "Tab",
       cycle: "移動",
