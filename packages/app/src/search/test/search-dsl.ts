@@ -188,6 +188,8 @@ const TITLES = {
   moreArchivedAgents: "More archived agents",
   moreArchivedWorkspaces: "More archived workspaces",
   recentlyArchived: "Recently archived",
+  needsYou: "Needs you",
+  recentAgents: "Recent agents",
 };
 
 function showAllRow(id: string): CommandCenterShowAllResult {
@@ -344,6 +346,7 @@ export function openSearch(...sources: SearchSource<TestScope, TestValue>[]): Op
             currentWorkspaceId: null,
             contributions: [],
             files: [],
+            agents: [],
             titles: TITLES,
           }),
           metrics,

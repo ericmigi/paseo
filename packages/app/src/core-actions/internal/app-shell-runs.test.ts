@@ -314,6 +314,17 @@ describe("toggle dialogs", () => {
     expect(useKeyboardShortcutsStore.getState().commandCenterTab).toBe("archived");
   });
 
+  it("opens the command center on the Recent tab, or switches an open one to it", () => {
+    const { actions } = createShell();
+    actions.dispatch("paseo/command-center.recent");
+    expect(useKeyboardShortcutsStore.getState().commandCenterOpen).toBe(true);
+    expect(useKeyboardShortcutsStore.getState().commandCenterTab).toBe("recent");
+    useKeyboardShortcutsStore.getState().setCommandCenterTab("workspaces");
+    actions.dispatch("paseo/command-center.recent");
+    expect(useKeyboardShortcutsStore.getState().commandCenterOpen).toBe(true);
+    expect(useKeyboardShortcutsStore.getState().commandCenterTab).toBe("recent");
+  });
+
   it("toggles the shortcuts dialog", () => {
     const { actions } = createShell();
     actions.dispatch("paseo/shortcuts-dialog.toggle");

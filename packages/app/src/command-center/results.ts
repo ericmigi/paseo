@@ -127,6 +127,25 @@ export interface CommandCenterArchivedAgentResult {
   run(): void;
 }
 
+/** A live agent on Recent. */
+export interface CommandCenterAgentResult {
+  kind: "agent";
+  id: string;
+  serverId: string;
+  agentId: string;
+  provider: string;
+  title: string;
+  /** The agent's workspace. */
+  subtitle: string;
+  /** The later of the user's last message and the agent's last turn needing the user. */
+  activityAt: Date;
+  /** Waiting on the user: a finished turn, an error or a permission request. */
+  needsYou: boolean;
+  /** In a background workspace. Listed only when the sidebar shows background, or a query finds it. */
+  background: boolean;
+  run(): void;
+}
+
 export interface CommandCenterContributionResult {
   kind: "contribution";
   id: string;
@@ -150,6 +169,7 @@ export type CommandCenterResult =
   | CommandCenterWorkspaceResult
   | CommandCenterFileResult
   | CommandCenterArchivedAgentResult
+  | CommandCenterAgentResult
   | CommandCenterContributionResult
   | CommandCenterShowAllResult;
 
@@ -301,7 +321,7 @@ function contributionSearchFields(
 /** How many lines of text the row draws, which decides its height. */
 function resultLineCount(result: CommandCenterResult): 1 | 2 | 3 {
   if (result.kind === "workspace") return result.matchedAgent ? 3 : 2;
-  if (result.kind === "archived-agent") return 2;
+  if (result.kind === "archived-agent" || result.kind === "agent") return 2;
   if (result.kind === "file" || result.kind === "show-all") return 1;
   const presentation = result.contribution.presentation;
   return presentation.kind === "action" && presentation.subtitle ? 2 : 1;

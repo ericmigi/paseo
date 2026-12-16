@@ -99,7 +99,7 @@ export async function showAllArchivedAgents(page: Page): Promise<Locator> {
   const panel = page.getByTestId("command-center-panel");
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await expectCommandCenterTab(panel, "Archived");
-  await expectCommandCenterTabs(panel, ["All", "Workspaces", "Archived", "Actions"]);
+  await expectCommandCenterTabs(panel, ["All", "Recent", "Workspaces", "Archived", "Actions"]);
   return panel;
 }
 

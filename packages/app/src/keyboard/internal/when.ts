@@ -1,4 +1,5 @@
 import type { ActiveScopes } from "@/actions";
+import { isNativeKeyboard } from "./conventions";
 import type { KeyboardFocusScope, KeyboardShortcutContext } from "./key-event";
 
 const ALL_FOCUS_SCOPES: readonly KeyboardFocusScope[] = [
@@ -19,6 +20,8 @@ const EDITABLE_FOCUS_SCOPES: ReadonlySet<KeyboardFocusScope> = new Set([
 export interface WhenClause {
   mac?: boolean;
   desktop?: boolean;
+  /** The iOS or Android app, where the OS may own keys such as Cmd+H on iPadOS. */
+  native?: boolean;
   /** Focus is on a text control (`message-input` or `editable` focus scope). */
   editable?: boolean;
   /** Focus is on a terminal. */
@@ -50,6 +53,7 @@ function toList<T extends string>(value: T | readonly T[]): readonly T[] {
 function matchesContext(clause: WhenClause, context: KeyboardShortcutContext): boolean {
   if (clause.mac !== undefined && clause.mac !== context.isMac) return false;
   if (clause.desktop !== undefined && clause.desktop !== context.usesDesktopBindings) return false;
+  if (clause.native !== undefined && clause.native !== isNativeKeyboard) return false;
   if (clause.commandCenter !== undefined && clause.commandCenter !== context.commandCenterOpen) {
     return false;
   }
@@ -120,7 +124,8 @@ export function whenMatchesPlatform(when: When | undefined, platform: DisplayPla
   return toWhenClauses(when).some(
     (clause) =>
       (clause.mac === undefined || clause.mac === platform.isMac) &&
-      (clause.desktop === undefined || clause.desktop === platform.usesDesktopBindings),
+      (clause.desktop === undefined || clause.desktop === platform.usesDesktopBindings) &&
+      (clause.native === undefined || clause.native === isNativeKeyboard),
   );
 }
 

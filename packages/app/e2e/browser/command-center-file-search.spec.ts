@@ -133,6 +133,8 @@ test("command center tabs rotate with Tab and never move the header", async ({ p
 
     await test.step("Tab walks forward and wraps; Shift+Tab walks back", async () => {
       await page.keyboard.press("Tab");
+      await expectCommandCenterTab(panel, "Recent");
+      await page.keyboard.press("Tab");
       await expectCommandCenterTab(panel, "Workspaces");
       await page.keyboard.press("Tab");
       await expectCommandCenterTab(panel, "Archived");
@@ -168,12 +170,12 @@ test("command center tabs rotate with Tab and never move the header", async ({ p
       ).toBeVisible();
     });
 
-    await test.step("⌘K opens on All with All, Workspaces, Archived, Actions tabs", async () => {
+    await test.step("⌘K opens on All with All, Recent, Workspaces, Archived, Actions tabs", async () => {
       await page.keyboard.press("Escape");
       await expect(panel).not.toBeVisible();
       await page.keyboard.press("Meta+K");
       await expectCommandCenterTab(panel, "All");
-      await expectCommandCenterTabs(panel, ["All", "Workspaces", "Archived", "Actions"]);
+      await expectCommandCenterTabs(panel, ["All", "Recent", "Workspaces", "Archived", "Actions"]);
     });
 
     await test.step("overflowing filter tabs scroll into view on narrow viewports", async () => {
@@ -204,8 +206,10 @@ test("command center tabs rotate with Tab and never move the header", async ({ p
       await openSettings(page);
       await page.keyboard.press("Meta+K");
       await expectCommandCenterTab(panel, "All");
-      await expectCommandCenterTabs(panel, ["All", "Workspaces", "Archived", "Actions"]);
+      await expectCommandCenterTabs(panel, ["All", "Recent", "Workspaces", "Archived", "Actions"]);
       await expect(panel.getByTestId("command-center-search-files")).toHaveCount(0);
+      await page.keyboard.press("Tab");
+      await expectCommandCenterTab(panel, "Recent");
       await page.keyboard.press("Tab");
       await expectCommandCenterTab(panel, "Workspaces");
       await page.keyboard.press("Tab");

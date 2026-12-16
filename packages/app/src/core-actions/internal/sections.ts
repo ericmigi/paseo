@@ -34,6 +34,10 @@ const SHORTCUT_SECTIONS: readonly ShortcutSectionDefinition[] = [
         labelKey: "settings.shortcuts.help.showArchived",
       },
       {
+        actionId: "paseo/command-center.recent",
+        labelKey: "settings.shortcuts.help.showRecent",
+      },
+      {
         actionId: "paseo/shortcuts-dialog.toggle",
         labelKey: "settings.shortcuts.help.showKeyboardShortcuts",
         noteKey: "settings.shortcuts.helpNotes.showKeyboardShortcuts",

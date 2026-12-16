@@ -216,6 +216,18 @@ describe("keyboard-shortcuts", () => {
       action: "paseo/command-center.archived",
     },
     {
+      name: "matches Cmd+H to show recent agents on mac desktop",
+      event: { key: "h", code: "KeyH", metaKey: true },
+      context: { isMac: true, usesDesktopBindings: true },
+      action: "paseo/command-center.recent",
+    },
+    {
+      name: "matches Ctrl+H to show recent agents on non-mac",
+      event: { key: "h", code: "KeyH", ctrlKey: true },
+      context: { isMac: false, focusScope: "other" },
+      action: "paseo/command-center.recent",
+    },
+    {
       name: "matches question-mark shortcut to toggle the shortcuts dialog",
       event: { key: "?", code: "Slash", shiftKey: true },
       context: { focusScope: "other" },
@@ -514,6 +526,16 @@ describe("keyboard-shortcuts", () => {
   });
 
   const nonMatchingCases: NonMatchingShortcutCase[] = [
+    {
+      name: "leaves Cmd+H to the browser on mac web",
+      event: { key: "h", code: "KeyH", metaKey: true },
+      context: { isMac: true, usesDesktopBindings: false },
+    },
+    {
+      name: "leaves Ctrl+H to the terminal on non-mac",
+      event: { key: "h", code: "KeyH", ctrlKey: true },
+      context: { isMac: false, focusScope: "terminal" },
+    },
     {
       name: "does not keep old Mod+Alt+N binding",
       event: { key: "n", code: "KeyN", metaKey: true, altKey: true },

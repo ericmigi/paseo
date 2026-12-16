@@ -8426,6 +8426,85 @@ test("markAgentUnread restores error attention on a read errored agent", async (
   });
 });
 
+test("a finished turn keeps its settled time after the agent is read", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-last-settled-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  class FinishClient extends TestAgentClient {
+    readonly session = new TestAgentSession({ provider: "codex", cwd: workdir });
+
+    override async createSession(): Promise<AgentSession> {
+      return this.session;
+    }
+  }
+  const client = new FinishClient();
+  const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
+  onTestFinished(async () => {
+    await manager.closeAgent(agent.id);
+    await manager.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  const running = waitForAgentLifecycle(manager, agent.id, "running");
+  client.session.pushEvent({ type: "turn_started", provider: "codex", turnId: "done-turn" });
+  await running;
+  const idle = waitForAgentLifecycle(manager, agent.id, "idle");
+  client.session.pushEvent({ type: "turn_completed", provider: "codex", turnId: "done-turn" });
+  await idle;
+  const settledAt = manager.getAgent(agent.id)?.lastSettledAt;
+  expect(settledAt).toBeInstanceOf(Date);
+
+  await manager.clearAgentAttention(agent.id);
+  await manager.flush();
+
+  const live = manager.getAgent(agent.id)!;
+  expect(live.attention.requiresAttention).toBe(false);
+  expect(toAgentPayload(live).lastSettledAt).toBe(settledAt!.toISOString());
+  expect((await storage.get(agent.id))?.lastSettledAt).toBe(settledAt!.toISOString());
+});
+
+test("a resumed agent keeps its settled time", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-resume-settled-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  class FinishClient extends TestAgentClient {
+    readonly session = new TestAgentSession({ provider: "codex", cwd: workdir });
+
+    override async createSession(): Promise<AgentSession> {
+      return this.session;
+    }
+  }
+  const client = new FinishClient();
+  const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  onTestFinished(async () => {
+    await manager.closeAgent(agent.id);
+    await manager.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  });
+  const running = waitForAgentLifecycle(manager, agent.id, "running");
+  client.session.pushEvent({ type: "turn_started", provider: "codex", turnId: "done-turn" });
+  await running;
+  const idle = waitForAgentLifecycle(manager, agent.id, "idle");
+  client.session.pushEvent({ type: "turn_completed", provider: "codex", turnId: "done-turn" });
+  await idle;
+  const settledAt = manager.getAgent(agent.id)!.lastSettledAt!;
+  const handle = manager.getAgent(agent.id)!.persistence ?? {
+    provider: "codex",
+    sessionId: "resume-settled",
+  };
+  await manager.closeAgent(agent.id);
+  await manager.flush();
+
+  await manager.resumeAgentFromPersistence(handle, { cwd: workdir }, agent.id);
+  await manager.flush();
+
+  expect(manager.getAgent(agent.id)?.lastSettledAt?.toISOString()).toBe(settledAt.toISOString());
+  expect((await storage.get(agent.id))?.lastSettledAt).toBe(settledAt.toISOString());
+});
+
 test("markAgentUnread dispatches stored attention to every subscriber", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-mark-unread-dispatch-"));
   const storage = new AgentStorage(join(workdir, "agents"), logger);

@@ -18,6 +18,7 @@ export const CORE_ACTIONS: readonly CoreActionDefinition[] = [
   { id: "paseo/command-center.toggle", title: "Toggle command center" },
   { id: "paseo/command-center.files", title: "Search files" },
   { id: "paseo/command-center.archived", title: "Show archived" },
+  { id: "paseo/command-center.recent", title: "Show recent agents" },
   { id: "paseo/shortcuts-dialog.toggle", title: "Show keyboard shortcuts" },
   { id: "paseo/settings.toggle", title: "Toggle settings" },
   { id: "paseo/theme.cycle", title: "Cycle theme" },

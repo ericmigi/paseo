@@ -20,6 +20,7 @@ export const APP_SHELL_ACTION_IDS = [
   "paseo/command-center.toggle",
   "paseo/command-center.files",
   "paseo/command-center.archived",
+  "paseo/command-center.recent",
   "paseo/shortcuts-dialog.toggle",
   "paseo/theme.cycle",
   "paseo/sidebar.toggle.left",
@@ -117,6 +118,9 @@ export function createAppShellRuns(shell: AppShell): AppShellRuns {
     },
     "paseo/command-center.archived": () => {
       useKeyboardShortcutsStore.getState().showCommandCenterTab("archived");
+    },
+    "paseo/command-center.recent": () => {
+      useKeyboardShortcutsStore.getState().showCommandCenterTab("recent");
     },
     "paseo/shortcuts-dialog.toggle": () => {
       const store = useKeyboardShortcutsStore.getState();

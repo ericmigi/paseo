@@ -1092,6 +1092,8 @@ export const AgentSnapshotPayloadSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   lastUserMessageAt: z.string().nullable(),
+  /** When the last turn ended; kept after the agent is read. Absent from older daemons. */
+  lastSettledAt: z.string().optional(),
   status: AgentStatusSchema,
   backgroundWork: AgentBackgroundWorkSummarySchema.optional(),
   /**

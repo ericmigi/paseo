@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PlacedRow } from "@/search";
 import type { CommandCenterContribution, CommandCenterSublist } from "./contributions";
 import type {
+  CommandCenterAgentResult,
   CommandCenterArchivedAgentResult,
   CommandCenterFileResult,
   CommandCenterResult,
@@ -102,7 +103,42 @@ const TITLES = {
   moreArchivedWorkspaces: "More archived workspaces",
   recentlyArchived: "Recently archived",
   files: "Files",
+  needsYou: "Needs you",
+  recentAgents: "Recent agents",
 };
+
+function liveAgent(
+  id: string,
+  options: {
+    minutesAgo: number;
+    needsYou?: boolean;
+    background?: boolean;
+    title?: string;
+    subtitle?: string;
+  },
+): CommandCenterAgentResult {
+  return {
+    kind: "agent",
+    id: `agent:server:${id}`,
+    serverId: "server",
+    agentId: id,
+    provider: "mock",
+    title: options.title ?? id,
+    subtitle: options.subtitle ?? "payments",
+    activityAt: new Date(Date.UTC(2026, 0, 1, 12, 0) - options.minutesAgo * 60_000),
+    needsYou: options.needsYou ?? false,
+    background: options.background ?? false,
+    run: () => undefined,
+  };
+}
+
+const agents = [
+  liveAgent("old", { minutesAgo: 90 }),
+  liveAgent("asks", { minutesAgo: 30, needsYou: true }),
+  liveAgent("new", { minutesAgo: 5, title: "Fix login" }),
+  liveAgent("done", { minutesAgo: 60, needsYou: true, subtitle: "billing" }),
+  liveAgent("cron", { minutesAgo: 1, background: true, title: "Nightly sweep" }),
+];
 
 function showAllRow(id: string, title: string): CommandCenterShowAllResult {
   return { kind: "show-all", id, title, icon: () => null, testId: id, run: () => undefined };
@@ -159,6 +195,7 @@ function listed(
       ? [...contributions, ...options.extraContributions]
       : contributions,
     files: [file],
+    agents,
     titles: TITLES,
   });
   return projectCommandCenterRows(sections, COMMAND_CENTER_LIST_METRICS.desktop).rows.map((row) =>
@@ -167,6 +204,28 @@ function listed(
 }
 
 describe("command center tabs", () => {
+  it("Recent lists agents waiting on the user first, each list newest first", () => {
+    expect(listed("recent", "")).toEqual([
+      "# Needs you",
+      "agent:server:asks",
+      "agent:server:done",
+      "# Recent agents",
+      "agent:server:new",
+      "agent:server:old",
+    ]);
+  });
+
+  it("Recent lists background agents only as the sidebar does; a query finds them", () => {
+    expect(listed("recent", "")).not.toContain("agent:server:cron");
+    expect(listed("recent", "", { showBackground: true })[4]).toBe("agent:server:cron");
+    expect(listed("recent", "nightly")).toEqual(["# Recent agents", "agent:server:cron"]);
+  });
+
+  it("Recent narrows by agent title and workspace", () => {
+    expect(listed("recent", "login")).toEqual(["# Recent agents", "agent:server:new"]);
+    expect(listed("recent", "billing")).toEqual(["# Needs you", "agent:server:done"]);
+  });
+
   it("All leads with the three most recent workspaces, then actions, before a query", () => {
     expect(listed("all", "")).toEqual([
       "# Recent workspaces",
@@ -451,6 +510,7 @@ describe("command center archived previews", () => {
         currentWorkspaceId: "workspace:server:current",
         contributions,
         files: [],
+        agents: [],
         titles: TITLES,
       }),
       COMMAND_CENTER_LIST_METRICS.desktop,
@@ -614,6 +674,7 @@ describe("command center archived tab", () => {
         currentWorkspaceId: "workspace:server:current",
         contributions: [],
         files: [],
+        agents: [],
         titles: TITLES,
       }),
       COMMAND_CENTER_LIST_METRICS.desktop,

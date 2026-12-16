@@ -1,9 +1,10 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-export type CommandCenterTabName = "All" | "Workspaces" | "Archived" | "Actions";
+export type CommandCenterTabName = "All" | "Recent" | "Workspaces" | "Archived" | "Actions";
 
 const TAB_PLACEHOLDERS: Record<CommandCenterTabName, string> = {
   All: "Search workspaces and actions...",
+  Recent: "Search recent agents...",
   Workspaces: "Search workspaces...",
   Archived: "Search archived...",
   Actions: "Search actions...",

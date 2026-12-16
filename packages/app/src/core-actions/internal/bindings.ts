@@ -446,6 +446,21 @@ export const CORE_BINDINGS: readonly KeybindingInput[] = [
     combo: "Ctrl+Y",
     when: { mac: false, terminal: false },
   },
+  // --- Show recent agents: Command Center on Recent ---
+  // Cmd+H only in the desktop app, whose Hide menu item gives it up: macOS browsers and iPadOS
+  // keep it for Hide and Home.
+  {
+    id: "command-center-recent-cmd-h-mac-desktop",
+    actionId: "paseo/command-center.recent",
+    combo: "Cmd+H",
+    when: { mac: true, desktop: true, native: false },
+  },
+  {
+    id: "command-center-recent-ctrl-h-non-mac",
+    actionId: "paseo/command-center.recent",
+    combo: "Ctrl+H",
+    when: { mac: false, terminal: false },
+  },
   // --- Keyboard shortcuts dialog ---
   {
     id: "shortcuts-dialog-toggle-question-mark",

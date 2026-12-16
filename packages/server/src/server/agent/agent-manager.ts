@@ -835,6 +835,8 @@ interface ManagedAgentBase {
   sessionMetrics?: AgentMetric[];
   lastError?: string;
   lastSettledTurnId?: string | null;
+  /** When the agent's last turn ended. Unlike the attention time, reading the agent keeps it. */
+  lastSettledAt?: Date | null;
   /**
    * Set when a timeline write the run did not wait for failed, so the history is missing items.
    * Kept as `lastError` and an error lifecycle through the turn's end; the next run clears it.
@@ -1258,6 +1260,7 @@ function toResumeOptionsFromStored(storedRecord: StoredAgentRecord) {
     background: storedRecord.background,
     attention: extractAttention(storedRecord),
     lastSettledTurnId: storedRecord.lastSettledTurnId ?? null,
+    lastSettledAt: storedRecord.lastSettledAt ? new Date(storedRecord.lastSettledAt) : null,
     approveProjectResources: !storedRecord.archivedAt,
   };
 }
@@ -1310,6 +1313,8 @@ function extractSwitchSourceFromLive(
     launchEnv: live.launchEnv,
     createdAt: live.createdAt,
     lastUserMessageAt: live.lastUserMessageAt,
+    lastSettledTurnId: live.lastSettledTurnId ?? null,
+    lastSettledAt: live.lastSettledAt ?? null,
     baseConfig: live.config as Partial<AgentSessionConfig>,
     internal: Boolean(live.internal || storedRecord?.internal),
     titleCandidate: live.config.title ?? storedRecord?.title ?? undefined,
@@ -1335,6 +1340,8 @@ function extractSwitchSourceFromStored(storedRecord: StoredAgentRecord) {
     lastUserMessageAt: storedRecord.lastUserMessageAt
       ? new Date(storedRecord.lastUserMessageAt)
       : null,
+    lastSettledTurnId: storedRecord.lastSettledTurnId ?? null,
+    lastSettledAt: storedRecord.lastSettledAt ? new Date(storedRecord.lastSettledAt) : null,
     baseConfig: storedRecord.config ?? undefined,
     internal: Boolean(storedRecord.internal),
     titleCandidate: storedRecord.title ?? undefined,
@@ -2767,6 +2774,8 @@ export class AgentManager {
             // Shown until the reopened session reports its own.
             sessionMetrics: record.sessionMetrics,
             storedRuntimeInfo: record.runtimeInfo,
+            lastSettledTurnId: record.lastSettledTurnId ?? null,
+            lastSettledAt: record.lastSettledAt ? new Date(record.lastSettledAt) : null,
           }
         : {}),
       workspaceId,
@@ -3418,6 +3427,8 @@ export class AgentManager {
         createdAt: source.createdAt,
         updatedAt: new Date(),
         lastUserMessageAt: source.lastUserMessageAt,
+        lastSettledTurnId: source.lastSettledTurnId,
+        lastSettledAt: source.lastSettledAt,
         initialTitle: source.persistedTitle,
         previousSessions,
         restoring: true,
@@ -3613,6 +3624,7 @@ export class AgentManager {
         sessionMetrics: preservedSessionMetrics,
         lastError: preservedLastError,
         lastSettledTurnId: existing.lastSettledTurnId ?? null,
+        lastSettledAt: existing.lastSettledAt ?? null,
         attention: preservedAttention,
         restoring: true,
       }).then((snapshot) => {
@@ -3629,6 +3641,7 @@ export class AgentManager {
         existing.lifecycle = "error";
         existing.lastError = error instanceof Error ? error.message : String(error);
         existing.lastSettledTurnId = randomUUID();
+        existing.lastSettledAt = new Date();
         this.raiseErrorAttention(existing);
         this.emitState(existing);
       }
@@ -7201,6 +7214,7 @@ export class AgentManager {
       sessionMetrics?: AgentMetric[];
       lastError?: string;
       lastSettledTurnId?: string | null;
+      lastSettledAt?: Date | null;
       attention?: AttentionState;
       /**
        * Bringing a known agent back, rather than starting a new one. Its timestamps and
@@ -7528,6 +7542,7 @@ export class AgentManager {
           sessionMetrics?: AgentMetric[];
           lastError?: string;
           lastSettledTurnId?: string | null;
+          lastSettledAt?: Date | null;
           attention?: AttentionState;
           persistence?: AgentPersistenceHandle;
           workspaceId?: string;
@@ -7578,6 +7593,7 @@ export class AgentManager {
       sessionMetrics: options.sessionMetrics,
       lastError: options.lastError,
       lastSettledTurnId: options.lastSettledTurnId ?? null,
+      lastSettledAt: options.lastSettledAt ?? null,
       attention: resolveInitialAttention(options.attention),
       internal: config.internal ?? false,
       background: params.background,
@@ -8130,6 +8146,7 @@ export class AgentManager {
       terminalDisposition !== "stale" ? (eventTurnId ?? randomUUID()) : undefined;
     if (settledTurnId) {
       agent.lastSettledTurnId = settledTurnId;
+      agent.lastSettledAt = new Date();
     }
     this.runs.settleTerminalRun(agent.id, eventTurnId, settledTurnId);
     if (isForegroundEvent) {
@@ -8817,6 +8834,7 @@ export class AgentManager {
     if (agent.lifecycle === "idle") {
       (agent as ActiveManagedAgent).lifecycle = "error";
       agent.lastSettledTurnId = randomUUID();
+      agent.lastSettledAt = new Date();
     }
     this.emitState(agent);
   }

@@ -8,6 +8,8 @@ import {
 } from "@/keyboard";
 import { Modal } from "@/components/ui/modal";
 import equal from "fast-deep-equal";
+import { isWorkspaceRootAgent } from "@/subagents/workspace-root-policy";
+import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
 import { recordRenderProfileReasons } from "@/utils/render-profiler";
 import {
   FlatList,
@@ -126,6 +128,7 @@ import {
   joinSubtitleParts,
   moveForArrowKey,
   projectCommandCenterRows,
+  type CommandCenterAgentResult,
   type CommandCenterArchivedAgentResult,
   type CommandCenterFileResult,
   type CommandCenterListDirection,
@@ -216,6 +219,8 @@ function titledAgents(
 
 interface WorkspaceRows {
   active: CommandCenterWorkspaceResult[];
+  /** Live agents for Recent, each named by its workspace. */
+  agents: CommandCenterAgentResult[];
   /** The row for an archived workspace a search found. The same hit gives the same row. */
   archivedResult(hit: ArchivedWorkspaceHit): CommandCenterWorkspaceResult;
   /** The workspace list has not loaded yet, so rows are still arriving. */
@@ -274,6 +279,60 @@ function archivedWorkspaceResult(input: {
     openAgent,
     unarchive: () => unarchiveWorkspace(workspace),
   };
+}
+
+const NEEDS_YOU_BUCKETS = new Set(["needs_input", "failed", "attention"]);
+
+/**
+ * Recent's rows: root agents of workspaces the list shows, so subagents (read through their
+ * parent) and agents of archived or archiving workspaces stay out. Activity is what the user or
+ * the agent did, so a rename does not reorder it. Unchanged rows keep their object so mounted
+ * rows do not re-render.
+ */
+function recentAgentResults(
+  agents: readonly AggregatedAgent[],
+  workspaces: readonly CommandCenterWorkspaceResult[],
+  previous: ReadonlyMap<string, CommandCenterAgentResult>,
+): CommandCenterAgentResult[] {
+  const workspacesById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
+  const agentsById = new Map(agents.map((agent) => [`${agent.serverId}:${agent.id}`, agent]));
+  const rows: CommandCenterAgentResult[] = [];
+  for (const agent of agents) {
+    const workspace = workspacesById.get(`workspace:${agent.serverId}:${agent.workspaceId}`);
+    const parent = agent.parentAgentId
+      ? agentsById.get(`${agent.serverId}:${agent.parentAgentId}`)
+      : undefined;
+    if (
+      !workspace ||
+      !isWorkspaceRootAgent({ ...agent, parentAgentId: agent.parentAgentId ?? null }, parent)
+    ) {
+      continue;
+    }
+    const id = `agent:${agent.serverId}:${agent.id}`;
+    const row: CommandCenterAgentResult = {
+      kind: "agent",
+      id,
+      serverId: agent.serverId,
+      agentId: agent.id,
+      provider: agent.provider,
+      title: resolveAgentLabel(agent.title) || agent.id,
+      subtitle: workspace.title,
+      activityAt: new Date(
+        Math.max(
+          agent.createdAt.getTime(),
+          agent.lastUserMessageAt?.getTime() ?? 0,
+          agent.lastSettledAt?.getTime() ?? 0,
+          agent.attentionTimestamp?.getTime() ?? 0,
+        ),
+      ),
+      needsYou: NEEDS_YOU_BUCKETS.has(deriveSidebarStateBucket(agent)),
+      background: workspace.background,
+      run: previous.get(id)?.run ?? (() => createAgentResultAction(agent.serverId)(agent.id)),
+    };
+    const kept = previous.get(id);
+    rows.push(kept && equal(kept, row) ? kept : row);
+  }
+  return rows;
 }
 
 /**
@@ -410,11 +469,21 @@ function useWorkspaceRows(open: boolean): WorkspaceRows {
     };
   }, [hosts, iconDataByProjectViewKey, projects, showHost]);
 
+  const previousAgentRows = useRef(new Map<string, CommandCenterAgentResult>());
+  const agentRows = useMemo(() => {
+    const rows = open ? recentAgentResults(agents, active, previousAgentRows.current) : [];
+    previousAgentRows.current = new Map(rows.map((row) => [row.id, row]));
+    return rows;
+  }, [active, agents, open]);
+
   // Opening a workspace route loads that workspace before the rest of the directory, so rows
   // are no sign that the list is complete.
   const loading = agentsLoading || projectsLoading || workspacesArriving;
   // A new object would rebuild every section, and every mounted row, on each render.
-  return useMemo(() => ({ active, archivedResult, loading }), [active, archivedResult, loading]);
+  return useMemo(
+    () => ({ active, agents: agentRows, archivedResult, loading }),
+    [active, agentRows, archivedResult, loading],
+  );
 }
 
 /**
@@ -881,7 +950,8 @@ function useCommandCenterState(
     [requestedSublist, snapshot.contributions],
   );
   const showBackground = useSidebarViewStore((state) => state.showBackground);
-  const listsWorkspaces = !activeSublist && (tab === "all" || tab === "workspaces");
+  const listsWorkspaces =
+    !activeSublist && (tab === "all" || tab === "recent" || tab === "workspaces");
   const isFileSublist = activeSublist?.kind === "workspace-files";
   const isArchivedTab = !activeSublist && tab === "archived";
   const { search: archive, loadMore: loadMoreArchived } = useCommandCenterArchiveSearch({
@@ -958,6 +1028,7 @@ function useCommandCenterState(
             currentWorkspaceId,
             contributions: snapshot.contributions,
             files,
+            agents: workspaceRows.agents,
             titles: {
               recentWorkspaces: t("shell.commandCenter.recentWorkspaces"),
               workspaces: t("shell.commandCenter.workspaces"),
@@ -968,6 +1039,8 @@ function useCommandCenterState(
               moreArchivedWorkspaces: t("shell.commandCenter.moreArchivedWorkspaces"),
               recentlyArchived: t("shell.commandCenter.recentlyArchived"),
               files: t("shell.commandCenter.files"),
+              needsYou: t("shell.commandCenter.needsYou"),
+              recentAgents: t("shell.commandCenter.recentAgents"),
             },
           })
         : [],
@@ -1125,7 +1198,7 @@ function PlainResultRow({ result, height, onSelect }: ResultRowProps) {
   let accessibilityLabel = choice?.path.join(" › ");
   if (result.kind === "file") {
     accessibilityLabel = [result.title, result.subtitle].filter(Boolean).join(" ");
-  } else if (result.kind === "archived-agent") {
+  } else if (result.kind === "archived-agent" || result.kind === "agent") {
     accessibilityLabel = result.title;
   }
   const accessibilityState = useMemo(
@@ -1152,6 +1225,8 @@ function PlainResultRow({ result, height, onSelect }: ResultRowProps) {
     testID = `command-center-file-row-${result.filePath}`;
   } else if (result.kind === "archived-agent") {
     testID = `command-center-archived-agent-${result.agentId}`;
+  } else if (result.kind === "agent") {
+    testID = `command-center-agent-${result.agentId}`;
   }
   return (
     <Pressable
@@ -1580,7 +1655,11 @@ function ArchivedAgentIcon({ provider, serverId }: { provider: string; serverId:
   return <Icon size={16} />;
 }
 
-function ArchivedAgentMain({ result }: { result: CommandCenterArchivedAgentResult }) {
+function ArchivedAgentMain({
+  result,
+}: {
+  result: CommandCenterArchivedAgentResult | CommandCenterAgentResult;
+}) {
   return (
     <View style={[styles.rowMain, styles.rowMainMultiLine]}>
       <View style={[styles.iconSlot, styles.iconSlotMultiLine]}>
@@ -1589,14 +1668,14 @@ function ArchivedAgentMain({ result }: { result: CommandCenterArchivedAgentResul
       <View style={styles.textContent}>
         <QueryHighlightedText
           text={result.title}
-          typoTolerant
+          typoTolerant={result.kind === "archived-agent"}
           style={styles.title}
           numberOfLines={1}
         />
         <SubtitleWithTimestamp
-          subtitle=""
+          subtitle={result.kind === "agent" ? result.subtitle : ""}
           activityAt={result.activityAt}
-          typoTolerant
+          typoTolerant={result.kind === "archived-agent"}
           testID="command-center-agent-subtitle"
         />
       </View>
@@ -1776,7 +1855,7 @@ function ResultContent({
   if (result.kind === "workspace") {
     return <WorkspaceResultContent result={result} backdrop={backdrop} />;
   }
-  if (result.kind === "archived-agent") {
+  if (result.kind === "archived-agent" || result.kind === "agent") {
     return (
       <View style={styles.rowContent}>
         <ArchivedAgentMain result={result} />
@@ -1858,6 +1937,7 @@ function ArchivedTabSkeleton({ rowHeight }: { rowHeight: number }) {
 
 const TAB_PLACEHOLDER_KEYS = {
   all: "shell.commandCenter.placeholder",
+  recent: "shell.commandCenter.recentPlaceholder",
   workspaces: "shell.commandCenter.workspacePlaceholder",
   archived: "shell.commandCenter.archivedPlaceholder",
   actions: "shell.commandCenter.actionPlaceholder",

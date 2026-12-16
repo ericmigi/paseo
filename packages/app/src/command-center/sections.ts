@@ -6,6 +6,8 @@ import {
   LEADING_SECTION_BAND,
   PINNED_SECTION_BAND,
   REMOTE_SECTION_BAND,
+  scoreSearchFields,
+  type CommandCenterAgentResult,
   type CommandCenterFileResult,
   type CommandCenterResult,
   type CommandCenterResultSection,
@@ -35,6 +37,8 @@ export interface CommandCenterSectionTitles {
   moreArchivedWorkspaces: string;
   recentlyArchived: string;
   files: string;
+  needsYou: string;
+  recentAgents: string;
 }
 
 export interface CommandCenterSectionsInput {
@@ -75,6 +79,8 @@ export interface CommandCenterSectionsInput {
   currentWorkspaceId: string | null;
   contributions: readonly CommandCenterContribution[];
   files: readonly CommandCenterFileResult[];
+  /** Live agents on every host, in any order. Recent lists them. */
+  agents: readonly CommandCenterAgentResult[];
   titles: CommandCenterSectionTitles;
 }
 
@@ -212,6 +218,39 @@ function filesSection(
   };
 }
 
+/**
+ * Recent: agents waiting on the user first, then the rest, each newest activity first. A query
+ * narrows both lists by title and workspace without reordering them.
+ */
+function recentAgentSections(input: CommandCenterSectionsInput): CommandCenterResultSection[] {
+  const query = input.query.trim();
+  const shown = input.agents
+    .filter((agent) =>
+      query
+        ? scoreSearchFields(query, { visible: [agent.title, agent.subtitle], hidden: [] }) !== null
+        : input.showBackground || !agent.background,
+    )
+    .sort((left, right) => right.activityAt.getTime() - left.activityAt.getTime());
+  const needsYou = shown.filter((agent) => agent.needsYou);
+  const rest = shown.filter((agent) => !agent.needsYou);
+  return [
+    {
+      id: "needs-you",
+      band: LEADING_SECTION_BAND,
+      rank: 0,
+      title: input.titles.needsYou,
+      results: needsYou,
+    },
+    {
+      id: "recent-agents",
+      band: LEADING_SECTION_BAND,
+      rank: 1,
+      title: input.titles.recentAgents,
+      results: rest,
+    },
+  ].filter((section) => section.results.length > 0);
+}
+
 function present(section: CommandCenterResultSection | null): CommandCenterResultSection[] {
   return section ? [section] : [];
 }
@@ -249,6 +288,8 @@ export function buildCommandCenterSections(
       });
       return [recentWorkspacesSection(input), ...present(archivedPreview), ...actions];
     }
+    case "recent":
+      return recentAgentSections(input);
     case "workspaces": {
       if (input.query.trim()) return [workspacesSection(input), ...archivedSections(input)];
       const archivedPreview = archivedPreviewSection({

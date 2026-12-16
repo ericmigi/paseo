@@ -66,7 +66,7 @@ test("Switch model and Search files sub-lists keep top-level search clean and qu
 
     await test.step("top-level Cmd+K lists All, Workspaces, Archived, Actions and never mixes models or files", async () => {
       await expectCommandCenterTab(panel, "All");
-      await expectCommandCenterTabs(panel, ["All", "Workspaces", "Archived", "Actions"]);
+      await expectCommandCenterTabs(panel, ["All", "Recent", "Workspaces", "Archived", "Actions"]);
       await expect(panel.getByRole("button", { name: /^Search files/ })).toBeVisible();
       await expect(panel.getByRole("button", { name: /^Switch model/ })).toBeVisible();
 

@@ -269,6 +269,7 @@ const StoredAgentSnapshotSchema = z.strictObject({
   createdAt: IsoDateSchema,
   updatedAt: IsoDateSchema,
   lastUserMessageAt: IsoDateSchema.nullable(),
+  lastSettledAt: IsoDateSchema.optional(),
   status: AgentStatusSchema,
   backgroundWork: AgentBackgroundWorkSummarySchema.optional(),
   waitingOn: z.number().int().nonnegative().optional(),
@@ -797,6 +798,7 @@ function serializeAgent(agent: Agent): StoredAgent {
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
     lastUserMessageAt: agent.lastUserMessageAt?.toISOString() ?? null,
+    ...(agent.lastSettledAt ? { lastSettledAt: agent.lastSettledAt.toISOString() } : {}),
     status: agent.status,
     ...(agent.turn.phase === "open" && agent.turn.turnId
       ? {

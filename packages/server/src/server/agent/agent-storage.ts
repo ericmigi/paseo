@@ -90,6 +90,7 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   sessionMetrics: z.array(AgentMetricSchema).optional(),
   lastError: z.string().nullable().optional(),
   lastSettledTurnId: z.string().nullable().optional(),
+  lastSettledAt: z.string().nullable().optional(),
   requiresAttention: z.boolean().optional(),
   attentionReason: z.enum(["finished", "error", "permission"]).nullable().optional(),
   attentionTimestamp: z.string().nullable().optional(),
@@ -185,6 +186,19 @@ function resolveSnapshotFields(
   return { title, createdAt: existing?.createdAt, internal };
 }
 
+/** A snapshot taken before the agent's turn settled again keeps the stored last settle. */
+function keepLastSettled(
+  record: StoredAgentRecord,
+  existing: StoredAgentRecord | null | undefined,
+): void {
+  if (!record.lastSettledTurnId && existing?.lastSettledTurnId) {
+    record.lastSettledTurnId = existing.lastSettledTurnId;
+  }
+  if (!record.lastSettledAt && existing?.lastSettledAt) {
+    record.lastSettledAt = existing.lastSettledAt;
+  }
+}
+
 function mergeStoredAgentSnapshot(
   agent: ManagedAgent,
   existing: StoredAgentRecord | null | undefined,
@@ -209,9 +223,7 @@ function mergeStoredAgentSnapshot(
   if (existing?.background) {
     record.background = true;
   }
-  if (!record.lastSettledTurnId && existing?.lastSettledTurnId) {
-    record.lastSettledTurnId = existing.lastSettledTurnId;
-  }
+  keepLastSettled(record, existing);
   const previousSessions = overrides.hasPreviousSessionsOverride
     ? overrides.options?.previousSessions
     : existing?.previousSessions;
