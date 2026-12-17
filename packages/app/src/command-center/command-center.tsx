@@ -10,7 +10,9 @@ import { Modal } from "@/components/ui/modal";
 import equal from "fast-deep-equal";
 import { isWorkspaceRootAgent } from "@/subagents/workspace-root-policy";
 import { agentActivityAt } from "@/utils/agent-activity";
-import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
+import { deriveSidebarStateBucket, type SidebarStateBucket } from "@/utils/sidebar-agent-state";
+import { getStatusBucketLabel } from "@/hooks/sidebar-status-view-model";
+import { useSessionStore } from "@/stores/session-store";
 import { recordRenderProfileReasons } from "@/utils/render-profiler";
 import {
   FlatList,
@@ -1667,15 +1669,40 @@ function ArchivedAgentIcon({ provider, serverId }: { provider: string; serverId:
   return <Icon size={16} />;
 }
 
+/** A live agent's state: what it is doing or what it needs from you. Null for archived rows. */
+function useAgentResultStatus(
+  result: CommandCenterArchivedAgentResult | CommandCenterAgentResult,
+): SidebarStateBucket | null {
+  return useSessionStore((state) => {
+    if (result.kind !== "agent") return null;
+    const agent = state.sessions[result.serverId]?.agents.get(result.agentId);
+    return agent ? deriveSidebarStateBucket(agent) : null;
+  });
+}
+
 function ArchivedAgentMain({
   result,
+  backdrop,
 }: {
   result: CommandCenterArchivedAgentResult | CommandCenterAgentResult;
+  /** Behind the status ring; archived rows have none. */
+  backdrop?: SurfaceBackdrop;
 }) {
+  const { t } = useTranslation();
+  const status = useAgentResultStatus(result);
+  const icon = <ArchivedAgentIcon provider={result.provider} serverId={result.serverId} />;
+  // "Done" is the resting state; every other state is shown so a glance says what to do next.
+  const statusLabel = status && status !== "done" ? getStatusBucketLabel(status, t) : null;
   return (
     <View style={[styles.rowMain, styles.rowMainMultiLine]}>
       <View style={[styles.iconSlot, styles.iconSlotMultiLine]}>
-        <ArchivedAgentIcon provider={result.provider} serverId={result.serverId} />
+        {status ? (
+          <StatusIcon statusBucket={status} size={16} backdrop={backdrop ?? "surface0"}>
+            {icon}
+          </StatusIcon>
+        ) : (
+          icon
+        )}
       </View>
       <View style={styles.textContent}>
         <QueryHighlightedText
@@ -1684,12 +1711,25 @@ function ArchivedAgentMain({
           style={styles.title}
           numberOfLines={1}
         />
-        <SubtitleWithTimestamp
-          subtitle={result.kind === "agent" ? result.subtitle : ""}
-          activityAt={result.activityAt}
-          typoTolerant={result.kind === "archived-agent"}
-          testID="command-center-agent-subtitle"
-        />
+        <View style={styles.subtitleLine}>
+          {statusLabel ? (
+            <Text
+              style={[styles.subtitle, styles.agentStatusLabel]}
+              numberOfLines={1}
+              testID="command-center-agent-status"
+            >
+              {`${statusLabel} · `}
+            </Text>
+          ) : null}
+          <View style={styles.agentSubtitle}>
+            <SubtitleWithTimestamp
+              subtitle={result.kind === "agent" ? result.subtitle : ""}
+              activityAt={result.activityAt}
+              typoTolerant={result.kind === "archived-agent"}
+              testID="command-center-agent-subtitle"
+            />
+          </View>
+        </View>
       </View>
     </View>
   );
@@ -1870,7 +1910,7 @@ function ResultContent({
   if (result.kind === "archived-agent" || result.kind === "agent") {
     return (
       <View style={styles.rowContent}>
-        <ArchivedAgentMain result={result} />
+        <ArchivedAgentMain result={result} backdrop={backdrop} />
       </View>
     );
   }
@@ -2643,6 +2683,9 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: COMMAND_CENTER_LINE_HEIGHT.subtitle,
   },
   subtitleLine: { flexDirection: "row", minWidth: 0 },
+  // The status label never truncates; the workspace name gives way to it.
+  agentStatusLabel: { flexShrink: 0, color: theme.colors.foreground },
+  agentSubtitle: { flex: 1, minWidth: 0 },
   subtitleText: { flexShrink: 1, minWidth: 0 },
   // Web text shrinks unless told not to.
   subtitleTime: { flexShrink: 0 },

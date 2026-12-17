@@ -94,8 +94,9 @@ export function useChatHistoryMatches(input: {
   return useMemo(() => {
     if (!active || result.query !== query) return [];
     const agentById = new Map(input.agents.map((agent) => [agent.id, agent]));
-    return result.matches
-      .toSorted((left, right) => right.timestamp.localeCompare(left.timestamp))
+    // Not toSorted: Hermes on Android lacks it and the Command Center crashes on the first match.
+    return [...result.matches]
+      .sort((left, right) => right.timestamp.localeCompare(left.timestamp))
       .flatMap((match) => {
         const agent = agentById.get(`agent:${match.serverId}:${match.agentId}`);
         if (!agent) return [];
