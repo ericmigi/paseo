@@ -615,6 +615,14 @@ function handleCommandCenterKey(input: {
     );
     return true;
   }
+  // With an empty field Left/Right have no caret to move, so they switch tabs; typed text keeps them.
+  if ((pressed === "ArrowLeft" || pressed === "ArrowRight") && !input.query) {
+    if (input.activeSublist) return false;
+    input.setTab(
+      rotateCommandCenterTab(input.tab, pressed === "ArrowLeft" ? "previous" : "next", input.tabs),
+    );
+    return true;
+  }
   if (pressed === "Backspace" && !input.query) {
     if (input.activeSublist) {
       input.exitSublist();
