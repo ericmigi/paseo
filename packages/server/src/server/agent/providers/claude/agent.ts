@@ -132,7 +132,9 @@ import {
   type AgentPermissionAction,
   type AgentCapabilityFlags,
   type AgentClient,
+  resolveResumeSessionConfig,
   type AgentCreateSessionOptions,
+  type AgentResumeSessionOptions,
   type AgentDraftControls,
   type AgentOptionControl,
   type AgentLaunchContext,
@@ -199,7 +201,7 @@ const CLAUDE_SETTING_SOURCES: NonNullable<ClaudeOptions["settingSources"]> = [
 ];
 
 const CLAUDE_SDK_MCP_INITIALIZE_VERSION_ERROR_RE =
-  /This Claude Code(?:\s+\(version\s+(.+?)\))?\s+is too old to read MCP servers from the initialize request/i;
+  /This Claude Code(?:\s+\(version\s+(.+?)\))?\s+is too old to read MCP servers (?:from the initialize request|over stdin)/i;
 
 function matchClaudeSdkMcpInitializeVersionError(
   error: unknown,
@@ -519,6 +521,13 @@ const DEFAULT_MODES: AgentMode[] = [
 ];
 
 const VALID_CLAUDE_MODES = new Set(DEFAULT_MODES.map((mode) => mode.id));
+
+function assertValidClaudeMode(modeId: string): void {
+  if (!VALID_CLAUDE_MODES.has(modeId)) {
+    const validModesList = Array.from(VALID_CLAUDE_MODES).join(", ");
+    throw new Error(`Invalid mode '${modeId}' for Claude provider. Valid modes: ${validModesList}`);
+  }
+}
 
 const REWIND_COMMAND_NAME = "rewind";
 const REWIND_COMMAND: AgentSlashCommand = {
@@ -1976,18 +1985,16 @@ export class ClaudeAgentClient implements AgentClient {
     handle: AgentPersistenceHandle,
     overrides?: Partial<AgentSessionConfig>,
     launchContext?: AgentLaunchContext,
+    options?: AgentResumeSessionOptions,
   ): Promise<AgentSession> {
     const metadata = coerceSessionMetadata(handle.metadata);
-    const merged: Partial<AgentSessionConfig> = { ...metadata, ...overrides };
-    if (!merged.cwd) {
-      throw new Error("Claude resume requires the original working directory in metadata");
-    }
-    const mergedConfig: AgentSessionConfig = {
-      ...merged,
+    const merged = resolveResumeSessionConfig({
       provider: "claude",
-      cwd: merged.cwd,
-    };
-    const claudeConfig = this.assertConfig(mergedConfig);
+      metadata,
+      overrides,
+      authoritativeConfig: options?.authoritativeConfig,
+    });
+    const claudeConfig = this.assertConfig(merged);
     const session = new ClaudeAgentSession(claudeConfig, {
       defaults: this.defaults,
       runtimeSettings: this.runtimeSettings,
@@ -2814,7 +2821,6 @@ class ClaudeAgentSession implements AgentSession {
   private lastOptionsModel: string | null = null;
   private lastRuntimeModel: string | null = null;
   private readonly resultMeter = new ClaudeResultMeter();
-  private compacting = false;
   private compactionMarkerOpen = false;
   private queryRestartNeeded = false;
   /** True from the moment a query's launch options are copied until the query exists. */
@@ -2835,6 +2841,7 @@ class ClaudeAgentSession implements AgentSession {
    * limit", "API Error: 529 ..."), held back until the result says whether the turn failed: a
    * failed turn shows the same text as its error, so showing both would repeat it.
    */
+  private pendingErrorCode?: { turnId: string; code: string };
   private withheldErrorReply: AgentTimelineItem[] = [];
   private readonly contextUsage: ClaudeContextUsageState;
   private userMessageIds: string[] = [];
@@ -2846,12 +2853,12 @@ class ClaudeAgentSession implements AgentSession {
   // The append of a new conversation whose session id Claude Code has not reported yet.
   private unboundAppendHash: string | null = null;
   private recentStderr = "";
+  private invalidModeId: string | null = null;
   private closed = false;
   readonly openOptionsPatch: Record<string, unknown> = {};
 
   constructor(config: ClaudeAgentConfig, options: ClaudeAgentSessionOptions) {
     this.config = config;
-    assertClaudeThinkingOptionSupported(config.model, config.thinkingOptionId);
     this.launchEnv = options.launchEnv;
     this.wrap = options.wrap;
     this.paseoTools = options.paseoTools;
@@ -2887,12 +2894,9 @@ class ClaudeAgentSession implements AgentSession {
       this.persistence = null;
     }
 
-    // Validate mode if provided
+    // Validate mode on turn execution rather than wedging resume on stale stored config.
     if (config.modeId && !VALID_CLAUDE_MODES.has(config.modeId)) {
-      const validModesList = Array.from(VALID_CLAUDE_MODES).join(", ");
-      throw new Error(
-        `Invalid mode '${config.modeId}' for Claude provider. Valid modes: ${validModesList}`,
-      );
+      this.invalidModeId = config.modeId;
     }
 
     this.currentMode = isPermissionMode(config.modeId) ? config.modeId : "default";
@@ -3222,21 +3226,24 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   async setMode(modeId: string): Promise<void> {
-    // Validate mode
-    if (!VALID_CLAUDE_MODES.has(modeId)) {
-      const validModesList = Array.from(VALID_CLAUDE_MODES).join(", ");
-      throw new Error(
-        `Invalid mode '${modeId}' for Claude provider. Valid modes: ${validModesList}`,
-      );
-    }
+    assertValidClaudeMode(modeId);
 
     const normalized = isPermissionMode(modeId) ? modeId : "default";
     const previousMode = this.currentMode;
     const previousQuery = this.query;
-    const activeQuery = await this.ensureQuery(normalized);
+    const previousInvalidModeId = this.invalidModeId;
+    this.invalidModeId = null;
+    let activeQuery: Query;
+    try {
+      activeQuery = await this.ensureQuery(normalized);
+    } catch (error) {
+      this.invalidModeId = previousInvalidModeId;
+      throw error;
+    }
     try {
       await activeQuery.setPermissionMode(normalized);
     } catch (error) {
+      this.invalidModeId = previousInvalidModeId;
       // The query was launched in the rejected mode; relaunch in the current mode next time.
       if (activeQuery !== previousQuery) this.queryRestartNeeded = true;
       throw normalizeClaudeSdkError(error);
@@ -3249,20 +3256,48 @@ class ClaudeAgentSession implements AgentSession {
       this.planResumeMode = normalized;
     }
     this.currentMode = normalized;
+    this.config.modeId = normalized;
+    this.cachedRuntimeInfo = null;
+    // Mode is part of persistence metadata, so invalidate cached handle.
+    this.persistence = null;
   }
 
   async setModel(modelId: string | null): Promise<{ model: string | null }> {
     const normalizedModelId =
       typeof modelId === "string" && modelId.trim().length > 0 ? modelId.trim() : null;
-    const activeQuery = await this.ensureQuery();
     const previousUltracode = this.resolveUltracodeSetting();
+    const previousQuery = this.query;
+    const previousModel = this.config.model;
+    const previousLastOptionsModel = this.lastOptionsModel;
+    const previousThinkingOptionId = this.config.thinkingOptionId;
+    const previousQueryRestartNeeded = this.queryRestartNeeded;
+    const reconciledThinking = this.resolveReconciledThinkingOption(normalizedModelId);
+    this.config.model = normalizedModelId ?? undefined;
+    if (reconciledThinking !== undefined) {
+      this.config.thinkingOptionId = reconciledThinking ?? undefined;
+      this.queryRestartNeeded = true;
+    }
+    let activeQuery: Query;
     try {
-      await activeQuery.setModel(normalizedModelId ?? undefined);
+      activeQuery = await this.ensureQuery();
+      if (activeQuery === previousQuery) {
+        await activeQuery.setModel(normalizedModelId ?? undefined);
+      }
     } catch (error) {
+      this.config.model = previousModel;
+      this.lastOptionsModel = previousLastOptionsModel;
+      this.config.thinkingOptionId = previousThinkingOptionId;
+      this.queryRestartNeeded = previousQueryRestartNeeded;
+      this.cachedRuntimeInfo = null;
       throw normalizeClaudeSdkError(error);
     }
-    this.config.model = normalizedModelId ?? undefined;
-    this.reconcileThinkingOptionForModel(normalizedModelId);
+    if (reconciledThinking !== undefined) {
+      this.pushEvent({
+        type: "thinking_option_changed",
+        provider: "claude",
+        thinkingOptionId: reconciledThinking,
+      });
+    }
     const ultracode = this.resolveUltracodeSetting();
     if (previousUltracode !== ultracode && this.config.providerOptions.ultracode !== undefined) {
       await activeQuery.applyFlagSettings({ ultracode: ultracode ?? false });
@@ -3285,7 +3320,7 @@ class ClaudeAgentSession implements AgentSession {
     this.contextUsage.setInitialContextWindowMaxTokens(
       getClaudeContextWindowMaxTokens(this.config.model),
     );
-    this.lastOptionsModel = normalizedModelId ?? this.lastOptionsModel;
+    this.lastOptionsModel = normalizedModelId;
     this.lastRuntimeModel = null;
     this.cachedRuntimeInfo = null;
     // Model change affects persistence metadata, so invalidate cached handle.
@@ -3293,24 +3328,12 @@ class ClaudeAgentSession implements AgentSession {
     return { model: this.lastOptionsModel ?? this.config.model ?? null };
   }
 
-  private reconcileThinkingOptionForModel(modelId: string | null): void {
-    const thinkingOptionId = this.config.thinkingOptionId;
-    if (thinkingOptionId !== CLAUDE_DISABLED_THINKING_OPTION_ID) {
-      return;
+  private resolveReconciledThinkingOption(modelId: string | null): string | null | undefined {
+    if (this.config.thinkingOptionId !== CLAUDE_DISABLED_THINKING_OPTION_ID) {
+      return undefined;
     }
-
     const resolution = resolveClaudeDisabledThinkingForModel(modelId);
-    if (resolution.supported) {
-      return;
-    }
-
-    this.config.thinkingOptionId = resolution.fallbackThinkingOptionId;
-    this.queryRestartNeeded = true;
-    this.pushEvent({
-      type: "thinking_option_changed",
-      provider: "claude",
-      thinkingOptionId: this.config.thinkingOptionId ?? null,
-    });
+    return resolution.supported ? undefined : (resolution.fallbackThinkingOptionId ?? null);
   }
 
   async setThinkingOption(thinkingOptionId: string | null): Promise<void | AgentProviderNotice> {
@@ -3336,6 +3359,8 @@ class ClaudeAgentSession implements AgentSession {
       throw new Error(`Unknown thinking option: ${normalizedThinkingOptionId}`);
     }
     this.cachedRuntimeInfo = null;
+    // Thinking option is part of persistence metadata, so invalidate cached handle.
+    this.persistence = null;
     if (
       !this.independentUltracode &&
       normalizedThinkingOptionId !== CLAUDE_ULTRACODE_THINKING_OPTION_ID &&
@@ -4371,6 +4396,7 @@ class ClaudeAgentSession implements AgentSession {
       this.dispatchEvents([{ type: "background_work", provider: "claude", items: null }]);
       // A fresh Claude process has no turn of its own in flight.
       this.mainTurnInFlight = false;
+      this.clearRecentStderr();
       this.resultMeter.queryStarted();
       query = claudeQuery(
         { prompt: input.iterable, options: built.options },
@@ -4596,6 +4622,13 @@ class ClaudeAgentSession implements AgentSession {
     });
   }
 
+  private assertValidMode(): void {
+    if (!this.invalidModeId) {
+      return;
+    }
+    assertValidClaudeMode(this.invalidModeId);
+  }
+
   private async buildOptions(
     permissionMode: PermissionMode,
     skipExternalMcp?: { version?: string },
@@ -4604,6 +4637,7 @@ class ClaudeAgentSession implements AgentSession {
     promptSnapshot: ClaudePromptSnapshotPlan;
     mcpPlan: ClaudeMcpLaunchPlan;
   }> {
+    this.assertValidMode();
     const { thinking, effort } = this.resolveThinkingConfig();
     const appendedSystemPrompt = this.buildAppendedSystemPrompt();
     const {
@@ -4612,7 +4646,7 @@ class ClaudeAgentSession implements AgentSession {
       ...sdkProviderOptions
     } = this.config.providerOptions;
     const providerOptions = applyClaudeToolPolicy(sdkProviderOptions, this.config.toolPolicy);
-    const settingsOptions = await this.buildSettingsOptions(providerOptions);
+    const settingsOptions = await this.buildCliOptions(providerOptions);
     const sdkEnv = this.harnessEnvironment;
 
     const claudeBinary = await this.resolveBinary();
@@ -4780,16 +4814,20 @@ class ClaudeAgentSession implements AgentSession {
     };
   }
 
-  private async buildSettingsOptions(
+  private async buildCliOptions(
     providerOptions: ClaudeProviderOptions,
-  ): Promise<Pick<ClaudeOptions, "settings" | "extraArgs"> | Record<string, never>> {
+  ): Promise<Pick<ClaudeOptions, "settings" | "extraArgs">> {
+    const extraArgs: Record<string, string | null> = {
+      ...providerOptions.extraArgs,
+      "replay-user-messages": null,
+    };
     const fastMode = this.resolveFastModeSetting();
     const ultracode = this.resolveUltracodeSetting();
     // Internal agents do daemon work such as naming a branch, so the user's and
     // project's hooks must not run for them.
     const disableAllHooks = this.config.internal === true;
     if (fastMode === null && ultracode === undefined && !disableAllHooks) {
-      return {};
+      return { extraArgs };
     }
     const updates = {
       ...(fastMode === null ? {} : { fastMode }),
@@ -4798,13 +4836,13 @@ class ClaudeAgentSession implements AgentSession {
     };
     // The SDK replaces extraArgs.settings with Options.settings, so a user's
     // `--settings` would be dropped whenever Paseo sets flag settings. Fold it in.
-    const { settings: extraArgsSettings, ...extraArgs } = providerOptions.extraArgs ?? {};
+    const { settings: extraArgsSettings, ...remainingArgs } = extraArgs;
     if (typeof extraArgsSettings !== "string") {
-      return { settings: mergeClaudeSettings(providerOptions.settings, updates) };
+      return { extraArgs, settings: mergeClaudeSettings(providerOptions.settings, updates) };
     }
     const cliSettings = await readClaudeCliSettings(extraArgsSettings, this.config.cwd);
     return {
-      extraArgs,
+      extraArgs: remainingArgs,
       settings: { ...cliSettings, ...providerOptions.settings, ...updates },
     };
   }
@@ -4946,14 +4984,62 @@ class ClaudeAgentSession implements AgentSession {
     const normalized = normalizeClaudeSdkErrorMessage(errorMessage).trim() || "Claude run failed";
     const exitCodeMatch = normalized.match(/\bcode\s+(\d+)\b/i);
     const code = exitCodeMatch ? exitCodeMatch[1] : undefined;
-    const diagnostic = this.getRecentStderrDiagnostic();
+    const rawDiagnostic = this.getRecentStderrDiagnostic();
+    const formatted = this.formatTurnFailedContent(normalized, rawDiagnostic);
+    if (formatted.matchedMissingSession) {
+      this.clearRecentStderr();
+    }
     return {
       type: "turn_failed",
       provider: "claude",
-      error: normalized,
+      error: formatted.error,
       ...(code ? { code } : {}),
-      ...(diagnostic ? { diagnostic } : {}),
+      ...(formatted.diagnostic ? { diagnostic: formatted.diagnostic } : {}),
     };
+  }
+
+  private formatTurnFailedContent(
+    normalized: string,
+    diagnostic: string | undefined,
+  ): { error: string; diagnostic: string | undefined; matchedMissingSession: boolean } {
+    const errorLine = this.readMissingResumedConversationLine(normalized);
+    if (errorLine !== null) {
+      const cleanedDiagnostic = diagnostic
+        ? this.stripMissingResumedConversationLine(diagnostic, errorLine)
+        : undefined;
+      return {
+        error: `${normalized}${this.formatMissingResumedConversationSuffix()}`,
+        diagnostic: cleanedDiagnostic,
+        matchedMissingSession: true,
+      };
+    }
+
+    if (!diagnostic) {
+      return { error: normalized, diagnostic: undefined, matchedMissingSession: false };
+    }
+
+    const stderrLine = this.readMissingResumedConversationLine(diagnostic);
+    if (stderrLine === null) {
+      return { error: normalized, diagnostic, matchedMissingSession: false };
+    }
+
+    return {
+      error: `${stderrLine}${this.formatMissingResumedConversationSuffix()}`,
+      diagnostic: this.stripMissingResumedConversationLine(diagnostic, stderrLine),
+      matchedMissingSession: true,
+    };
+  }
+
+  private stripMissingResumedConversationLine(
+    diagnostic: string,
+    matchedLine: string,
+  ): string | undefined {
+    const remaining = diagnostic
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== matchedLine)
+      .join("\n")
+      .trim();
+    return remaining || undefined;
   }
 
   private captureStderr(data: string): void {
@@ -5392,6 +5478,16 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   private async routeSdkMessageFromPump(message: SDKMessage): Promise<void> {
+    // Paseo publishes the prompts it submits. The replay stream supplies the prompt
+    // of a turn submitted by a Claude Code plugin.
+    if (
+      message.type === "user" &&
+      "isReplay" in message &&
+      message.isReplay &&
+      toObjectRecord(toObjectRecord(message)?.origin)?.kind !== "plugin"
+    ) {
+      return;
+    }
     this.observeRateLimitUsage(message);
     await this.routeSdkMessage(message);
   }
@@ -5466,6 +5562,31 @@ class ClaudeAgentSession implements AgentSession {
     this.dispatchEvents(events);
   }
 
+  // Claude reports the reason before the result. A retry can still recover.
+  private trackTurnError(
+    message: SDKMessage,
+    turnId: string | null,
+    events: AgentStreamEvent[],
+  ): void {
+    if (message.type === "result") {
+      const pending = this.pendingErrorCode;
+      this.pendingErrorCode = undefined;
+      const failure = events.find((event) => event.type === "turn_failed");
+      if (failure && pending && pending.turnId === turnId) failure.code ??= pending.code;
+    } else if (
+      turnId &&
+      message.type === "rate_limit_event" &&
+      message.rate_limit_info.status === "rejected"
+    ) {
+      this.pendingErrorCode = { turnId, code: "rate_limit" };
+    } else if (message.type === "assistant" || message.type === "user") {
+      this.pendingErrorCode =
+        turnId && message.type === "assistant" && message.error
+          ? { turnId, code: message.error }
+          : undefined;
+    }
+  }
+
   private async buildPumpedMessageEvents(
     message: SDKMessage,
     messageIdHint: string | null,
@@ -5500,6 +5621,7 @@ class ClaudeAgentSession implements AgentSession {
           );
 
     if (!readClaudeParentToolUseId(message)) {
+      this.trackTurnError(message, turnId, messageEvents);
       if (message.type === "assistant" && message.error) {
         this.withheldErrorReply.push(...assistantTimelineEvents.map((event) => event.item));
         return messageEvents;
@@ -5526,9 +5648,11 @@ class ClaudeAgentSession implements AgentSession {
       return false;
     }
 
+    const errorSuffix = this.formatMissingResumedConversationSuffix();
+
     this.logger.warn(
       {
-        error: staleResumeError,
+        error: `${staleResumeError}${errorSuffix}`,
       },
       "Claude resumed session no longer exists; invalidating persisted session",
     );
@@ -5895,7 +6019,6 @@ class ClaudeAgentSession implements AgentSession {
       }
       const status = toObjectRecord(message)?.status;
       if (status === "compacting") {
-        this.compacting = true;
         // Claude Code repeats this status every 30 seconds until the compaction
         // finishes. Each repeat used to open its own marker, and the app only ever
         // resolves one of them, so the rest stayed on "Compacting..." forever.
@@ -6008,11 +6131,10 @@ class ClaudeAgentSession implements AgentSession {
     message: Extract<SDKMessage, { type: "user" }>,
     events: AgentStreamEvent[],
   ): Promise<void> {
-    if (isSyntheticUserEntry(message)) {
-      return;
-    }
-    if (this.compacting) {
-      this.compacting = false;
+    // The compaction summary is skipped by what it is, never by being the next user message:
+    // Claude marks it synthetic (isCompactSummary in older streams), and a position-based skip
+    // swallowed the first tool result after every compaction instead.
+    if (isSyntheticUserEntry(message) || toObjectRecord(message)?.isCompactSummary === true) {
       return;
     }
     const messageId =
@@ -6361,10 +6483,29 @@ class ClaudeAgentSession implements AgentSession {
   private observePermissionMode(mode: PermissionMode): boolean {
     const changed = this.currentMode !== mode;
     this.currentMode = mode;
+    this.config.modeId = mode;
     if (mode !== "plan") {
       this.planResumeMode = mode;
     }
+    if (changed) {
+      this.cachedRuntimeInfo = null;
+      // Mode is part of persistence metadata, so invalidate cached handle.
+      this.persistence = null;
+    }
     return changed;
+  }
+
+  private readMissingResumedConversationLine(text: string): string | null {
+    if (!this.claudeSessionId) {
+      return null;
+    }
+    const match = text.match(/(?:^|:\s*|\n)(No conversation found with session ID:\s*([^\r\n;]+))/);
+    return match?.[2]?.trim() === this.claudeSessionId ? (match[1]?.trim() ?? null) : null;
+  }
+
+  private formatMissingResumedConversationSuffix(): string {
+    const configDir = claudeConfigDir(this.harnessEnvironment);
+    return configDir ? ` (Claude config dir: ${configDir})` : "";
   }
 
   private readMissingResumedConversationError(message: SDKMessage): string | null {
@@ -6379,11 +6520,10 @@ class ClaudeAgentSession implements AgentSession {
       if (typeof entry !== "string") {
         continue;
       }
-      const match = entry.match(/^No conversation found with session ID:\s*(.+)$/);
-      if (!match) {
+      if (!/^No conversation found with session ID:\s*(.+)$/.test(entry)) {
         continue;
       }
-      if (match[1]?.trim() === this.claudeSessionId) {
+      if (this.readMissingResumedConversationLine(entry) !== null) {
         return entry.trim();
       }
     }
@@ -8281,7 +8421,8 @@ function applyClaudeSessionEntryToAccumulator(
     acc.aiTitle = normalizeClaudeSessionTitle(entry.aiTitle);
     return;
   }
-  if (entry.type === "user" && entry.message) {
+  // Claude writes notifications as user messages. Check the origin so quoted XML stays visible.
+  if (entry.type === "user" && toObjectRecord(entry.origin)?.kind !== "task-notification") {
     const text = extractClaudeUserText(entry.message);
     if (text) {
       acc.firstPromptTitle ??= text;

@@ -42,7 +42,10 @@ import {
   type PaseoToolResult,
 } from "../tools/types.js";
 import type { AgentCallerPolicy } from "../agent-caller-policy.js";
-import { TOP_LEVEL_QUEUED_PROMPT_GUIDANCE } from "../agent-messages/guidance.js";
+import {
+  describeSubscribedUpdates,
+  TOP_LEVEL_QUEUED_PROMPT_GUIDANCE,
+} from "../agent-messages/guidance.js";
 
 export class HostOperationRejectedError extends Error {
   readonly code: unknown;
@@ -57,7 +60,11 @@ function isAmbiguousPromptFailure(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith("Timeout waiting for message");
 }
 export interface HostOperationContext extends PaseoToolExecutionContext {
-  isSubscribedToRemoteAgent?: (resolvedAgentId: string) => boolean;
+  /** The calling agent as the remote host cannot see it; absent for callers with no agent. */
+  remoteCaller?: {
+    canSteer: boolean;
+    isSubscribed: (resolvedAgentId: string) => boolean;
+  };
 }
 export type HostOperation = (
   input: Record<string, unknown>,
@@ -106,13 +113,40 @@ export interface ToolHosts {
   ): Promise<T>;
 }
 
+// A creation normally survives a disconnect until the client reconnects.
+// MCP routes are single-use and replaying a creation could duplicate it.
+class RoutedToolClient extends DaemonClient {
+  private resolveLoss!: (error: DaemonConnectionError) => void;
+  private readonly loss = new Promise<DaemonConnectionError>((resolve) => {
+    this.resolveLoss = resolve;
+  });
+
+  disconnectRoute(message: string) {
+    this.resolveLoss(new DaemonConnectionError(message, "DAEMON_CONNECTION_LOST"));
+  }
+
+  private async untilDisconnected<T>(creation: Promise<T>): Promise<T> {
+    const result = await Promise.race([creation, this.loss]);
+    if (result instanceof DaemonConnectionError) throw result;
+    return result;
+  }
+
+  override createAgent(...args: Parameters<DaemonClient["createAgent"]>) {
+    return this.untilDisconnected(super.createAgent(...args));
+  }
+
+  override createWorkspace(...args: Parameters<DaemonClient["createWorkspace"]>) {
+    return this.untilDisconnected(super.createWorkspace(...args));
+  }
+}
+
 /**
  * Routes MCP tool calls to connected hosts with the caller's authority. The destination then
  * bounds it further by its admission of the link. Agent MCP holds every permission; MCP Server
  * passes the permissions of the caller's credential (or default permissions when auth is off).
  */
 export function createToolHosts(
-  hosts: ConnectedHosts,
+  hosts: Pick<ConnectedHosts, "list" | "openRoute">,
   permissions: readonly DaemonPermission[],
 ): ToolHosts {
   return {
@@ -139,6 +173,7 @@ export function createToolHosts(
               for (const listener of messages) listener(data, typeof data !== "string");
             },
             ended: (code, message) => {
+              client.disconnectRoute(message);
               for (const listener of errors)
                 listener(Object.assign(new Error(message), { code, serverId }));
               for (const listener of closes) listener();
@@ -158,7 +193,18 @@ export function createToolHosts(
         return {
           send: (data) => {
             if (!route) throw new Error("Host route is not open");
-            route.send(data instanceof ArrayBuffer ? new Uint8Array(data) : data);
+            try {
+              route.send(data instanceof ArrayBuffer ? new Uint8Array(data) : data);
+            } catch (error) {
+              if (
+                error instanceof Error &&
+                "code" in error &&
+                (error.code === "DAEMON_CONNECTION_LOST" || error.code === "host_offline")
+              ) {
+                client.disconnectRoute(error.message);
+              }
+              throw error;
+            }
           },
           close: () => {
             closed = true;
@@ -182,7 +228,7 @@ export function createToolHosts(
           },
         };
       };
-      const client = new DaemonClient({
+      const client = new RoutedToolClient({
         url: "ws://host-route/ws",
         clientId: randomUUID(),
         capabilities: { [CLIENT_CAPS.projectlessWorkspaces]: true },
@@ -481,12 +527,12 @@ export function createHostResolver(input: {
                 if (isAmbiguousPromptFailure(error)) throw error;
                 throw new HostOperationRejectedError(error);
               });
-            const subscribed = input.callerAgentId
-              ? (context.isSubscribedToRemoteAgent?.(agentId) ?? false)
-              : false;
-            const subscriptionGuidance = subscribed
-              ? "You are subscribed to this agent and will be notified when it settles, errors, needs input, or closes while active. Do not poll for status."
-              : "You are not subscribed to this agent and will not be notified automatically. Call subscribe_agent if you want lifecycle updates.";
+            const remoteCaller = input.callerAgentId ? context.remoteCaller : undefined;
+            const subscribed = remoteCaller?.isSubscribed(agentId) ?? false;
+            const subscriptionGuidance =
+              remoteCaller && subscribed
+                ? `You are subscribed to this agent and will be notified when it settles, errors, needs input, or closes while active. ${describeSubscribedUpdates(remoteCaller.canSteer)}`
+                : "You are not subscribed to this agent and will not be notified automatically. Call subscribe_agent if you want lifecycle updates.";
             // COMPAT(agentActiveTurnBehaviors): added in v0.17.2, remove after
             // 2027-05-22 once connected-host floor >= v0.17.2. Older hosts return no guidance.
             const queuedGuidance = input.callerAgentId
@@ -703,6 +749,26 @@ function shouldForwardRemoteUpsert(
 function remoteObservation(client: DaemonClient): HostObservation {
   return {
     async observe(agentId, handler, signal, onError) {
+      let ready = false;
+      let disconnectError: DaemonConnectionError | null = null;
+      let rejectBootstrap!: (error: DaemonConnectionError) => void;
+      const disconnected = new Promise<never>((_resolve, reject) => {
+        rejectBootstrap = reject;
+      });
+      void disconnected.catch(() => undefined);
+      // Routed clients disable reconnect, so OwnedSubscriptions.disconnected() clears
+      // remote IDs without calling observer.error() or rejecting pending ready promises.
+      const unsubscribeConnectionStatus = client.subscribeConnectionStatus((state) => {
+        if (signal.aborted || disconnectError) return;
+        if (state.status !== "disconnected" && state.status !== "disposed") return;
+        const reason =
+          state.status === "disconnected"
+            ? (state.reason ?? "Remote host observation connection closed")
+            : "Remote host observation client disposed";
+        disconnectError = new DaemonConnectionError(reason, "DAEMON_CONNECTION_LOST");
+        rejectBootstrap(disconnectError);
+        if (ready) onError(disconnectError);
+      });
       const observation = client.observeTimeline([agentId], { signal });
       const agentsObservation = client.observeAgents({
         ...(client.supportsBackgroundWorkspaces() ? { includeBackground: true } : {}),
@@ -794,20 +860,25 @@ function remoteObservation(client: DaemonClient): HostObservation {
         },
         error: onError,
       });
-      try {
-        await Promise.all([observation.ready, agentsObservation.ready.catch(() => undefined)]);
-        await refresh();
-      } catch (error) {
-        unsubscribe();
-        unsubscribeAgentUpdates();
-        await Promise.allSettled([observation.release(), agentsObservation.release()]);
-        throw error;
-      }
-      return async () => {
+      const release = async () => {
+        unsubscribeConnectionStatus();
         unsubscribe();
         unsubscribeAgentUpdates();
         await Promise.allSettled([observation.release(), agentsObservation.release()]);
       };
+      try {
+        await Promise.race([
+          Promise.all([observation.ready, agentsObservation.ready.catch(() => undefined)]),
+          disconnected,
+        ]);
+        if (!disconnectError) await Promise.race([refresh(), disconnected]);
+        if (disconnectError) throw disconnectError;
+        ready = true;
+        return release;
+      } catch (error) {
+        await release();
+        throw error;
+      }
     },
     wait: (agentId, signal) => {
       const close = () => void client.close();

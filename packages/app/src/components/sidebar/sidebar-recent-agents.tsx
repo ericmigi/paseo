@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { CommandCenterResultRow } from "@/command-center/command-center";
-import { COMMAND_CENTER_LIST_METRICS } from "@/command-center/list-metrics";
+import { getCommandCenterListMetrics } from "@/command-center/list-metrics";
 import type { CommandCenterAgentResult, CommandCenterResult } from "@/command-center/results";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
@@ -11,7 +11,6 @@ import { useSessionStore } from "@/stores/session-store";
 import { useRecentChats, type RecentChat } from "@/workspace-switcher/recent-chats";
 
 const RECENT_AGENT_ROWS = 10;
-const ROW_HEIGHT = COMMAND_CENTER_LIST_METRICS.compact.twoLineRow;
 
 function toResult(chat: RecentChat, onNavigate?: () => void): CommandCenterAgentResult {
   const agent = useSessionStore.getState().sessions[chat.serverId]?.agents.get(chat.agentId);
@@ -46,14 +45,21 @@ function runResult(result: CommandCenterResult) {
  * the way Ctrl+Tab does on a keyboard. Same list as the switcher, drawn with Command Center's
  * agent row so both change together.
  */
-export function SidebarRecentAgents({
+function SidebarRecentAgentsView({
   active,
   onNavigate,
+  baseFontSize,
 }: {
   /** The drawer is open; a closed one keeps its rows without recomputing them. */
   active: boolean;
   onNavigate?: () => void;
+  baseFontSize: number;
 }) {
+  // Same row height as Command Center's compact list, so the font size setting scales both.
+  const rowHeight = useMemo(
+    () => getCommandCenterListMetrics(baseFontSize, true).twoLineRow,
+    [baseFontSize],
+  );
   const { t } = useTranslation();
   const chats = useRecentChats(RECENT_AGENT_ROWS, active);
   const results = useMemo(
@@ -79,13 +85,17 @@ export function SidebarRecentAgents({
             <CommandCenterResultRow
               key={result.id}
               result={result}
-              height={ROW_HEIGHT}
+              height={rowHeight}
               onSelect={runResult}
             />
           ))}
     </View>
   );
 }
+
+export const SidebarRecentAgents = withUnistyles(SidebarRecentAgentsView, (theme) => ({
+  baseFontSize: theme.fontSize.base,
+}));
 
 // Leading content sits outside the list's row padding; match it so header and rows line up.
 const styles = StyleSheet.create((theme) => ({

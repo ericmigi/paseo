@@ -24,6 +24,7 @@ import {
   readPaseoConfigForProjection,
 } from "../../script-status-projection.js";
 import { getScriptConfigs, isServiceScript } from "../../../utils/worktree.js";
+import type { ProjectConfigStore } from "../../../utils/paseo-config-file.js";
 import { closeServiceTunnel, openServiceTunnel, type TunnelManager } from "../../tunnels/index.js";
 import { deriveProjectSlug } from "../../workspace-git-metadata.js";
 import type { PaseoServicePortAllocation } from "@getpaseo/protocol/paseo-config-schema";
@@ -64,6 +65,7 @@ export function createWorkspaceScriptsService(deps: {
   scriptRuntimeStore: WorkspaceScriptRuntimeStore | null;
   terminalManager: TerminalManager | null;
   tunnelManager?: Pick<TunnelManager, "getExposure" | "expose" | "close"> | null;
+  projectConfigStore: Pick<ProjectConfigStore, "readForProjection" | "read">;
   workspaceRegistry: Pick<WorkspaceRegistry, "get">;
   workspaceRuntimeStore: Pick<WorkspaceRuntimeStore, "get">;
   getDaemonTcpHost: (() => string | null) | null;
@@ -82,6 +84,7 @@ export function createWorkspaceScriptsService(deps: {
     scriptRuntimeStore,
     terminalManager,
     tunnelManager,
+    projectConfigStore,
     workspaceRegistry,
     workspaceRuntimeStore,
     getDaemonTcpHost,
@@ -108,7 +111,11 @@ export function createWorkspaceScriptsService(deps: {
     }
     return buildWorkspaceScriptPayloads({
       workspaceId: workspace.workspaceId,
-      paseoConfig: await readPaseoConfigForProjection(workspace.cwd, logger),
+      paseoConfig: await readPaseoConfigForProjection({
+        workspaceDirectory: workspace.cwd,
+        logger,
+        projectConfigStore,
+      }),
       runtimeStore: scriptRuntimeStore,
       tunnelManager,
       resolveHealth: resolveScriptHealth
@@ -168,6 +175,7 @@ export function createWorkspaceScriptsService(deps: {
       runtimeStore: available.runtimeStore,
       terminalManager: available.terminalManager,
       tunnelManager,
+      projectConfigStore,
       globalServicePorts,
       logger,
       onLifecycleChanged: () => {
@@ -312,7 +320,11 @@ export function createWorkspaceScriptsService(deps: {
   ) {
     if (!terminalManager) return;
     for (const workspace of workspaces) {
-      const paseoConfig = await readPaseoConfigForProjection(workspace.cwd, logger);
+      const paseoConfig = await readPaseoConfigForProjection({
+        workspaceDirectory: workspace.cwd,
+        logger,
+        projectConfigStore,
+      });
       const names = [...getScriptConfigs(paseoConfig)]
         .filter(([, config]) => isServiceScript(config) && config.autostart)
         .map(([name]) => name);
