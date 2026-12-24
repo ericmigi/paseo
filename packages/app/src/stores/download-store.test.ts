@@ -1,4 +1,24 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const nativeCalls = vi.hoisted(() => ({
+  log: [] as string[],
+  saveError: null as Error | null,
+}));
+vi.mock("../../modules/paseo-files", () => ({
+  paseoFiles: {
+    saveToDownloads: async (_uri: string, fileName: string) => {
+      nativeCalls.log.push(`downloads:${fileName}`);
+      if (nativeCalls.saveError) throw nativeCalls.saveError;
+      return "content://downloads/1";
+    },
+  },
+}));
+vi.mock("expo-sharing", () => ({
+  isAvailableAsync: async () => true,
+  shareAsync: async (uri: string) => {
+    nativeCalls.log.push(`share:${uri}`);
+  },
+}));
 import { defaultHostAppearance } from "@/hosts/appearance";
 import { i18n } from "@/i18n/i18next";
 import {
@@ -89,7 +109,7 @@ interface StartInput {
   activeConnectionId: string | null;
   token?: ReturnType<typeof createTokenRequest>;
   reader?: ReturnType<typeof createFileReader>;
-  saver?: ReturnType<typeof createFileSaver>;
+  saver?: { save: (file: DownloadedBytes) => Promise<string | null> };
   fetchFile?: typeof fetch;
 }
 
@@ -314,5 +334,47 @@ describe("download store transport selection", () => {
       message: "File transfer incomplete: expected 6 bytes, received 0.",
     });
     expect(saver.savedFiles).toEqual([]);
+  });
+});
+
+describe("download store on Android", () => {
+  beforeEach(() => {
+    useDownloadStore.setState({ downloads: new Map(), activeDownloadId: null });
+    nativeCalls.log = [];
+    nativeCalls.saveError = null;
+  });
+
+  function nativeSaver() {
+    return { save: async () => "file:///cache/report.bin" };
+  }
+
+  it("copies into Downloads before the share sheet, then completes", async () => {
+    const download = await startDownload({
+      profile: profileWith([relayConnection]),
+      activeConnectionId: relayConnection.id,
+      saver: nativeSaver(),
+    });
+
+    expect(nativeCalls.log).toEqual([
+      "downloads:données été.bin",
+      "share:file:///cache/report.bin",
+    ]);
+    expect(download?.status).toBe("complete");
+  });
+
+  it("still opens the share sheet and reports the error when the Downloads copy fails", async () => {
+    nativeCalls.saveError = new Error("Could not write to Downloads");
+
+    const download = await startDownload({
+      profile: profileWith([relayConnection]),
+      activeConnectionId: relayConnection.id,
+      saver: nativeSaver(),
+    });
+
+    expect(nativeCalls.log).toEqual([
+      "downloads:données été.bin",
+      "share:file:///cache/report.bin",
+    ]);
+    expect(download).toMatchObject({ status: "error", message: "Could not write to Downloads" });
   });
 });

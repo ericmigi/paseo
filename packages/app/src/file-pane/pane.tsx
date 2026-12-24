@@ -1,9 +1,11 @@
 import { useCallback, useMemo } from "react";
 import { Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Download from "lucide-react-native/icons/download";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { FloatingActionButton } from "@/components/ui/floating-action-button";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useFileHandle, useFileHandleSnapshot } from "@/file-panels/file";
 import { FilePanelLoading } from "@/file-panels/loading";
@@ -37,6 +39,7 @@ export function FilePane({
   navigationRevision: number;
 }) {
   const { t } = useTranslation();
+  const { bottom: bottomInset } = useSafeAreaInsets();
   const connectionStatus = useHostRuntimeConnectionStatus(serverId);
   const isHostUnavailable = connectionStatus === "offline" || connectionStatus === "error";
   const root = workspaceRoot.trim();
@@ -121,6 +124,8 @@ export function FilePane({
     const panelMountKey = panel.builtin
       ? `${panel.id}:${targetKey}`
       : `${panel.id}:${targetKey}:${getComponentMountKey(panel.contribution.Component)}`;
+    // Viewers with no editor of their own get a Download button over the preview.
+    const showsDownload = panel.id === "builtin:image" || panel.id === "builtin:pdf";
     return (
       <View style={styles.container} testID="workspace-file-pane">
         <FilePanelPicker choice={choice} />
@@ -132,6 +137,15 @@ export function FilePane({
           revision={navigationRevision}
           suspendPendingSave={handle.holdWrites}
         />
+        {showsDownload ? (
+          <FloatingActionButton
+            icon={Download}
+            bottomInset={bottomInset}
+            accessibilityLabel={t("workspace.fileActions.download")}
+            onPress={handleDownload}
+            testID="file-preview-download"
+          />
+        ) : null}
       </View>
     );
   }

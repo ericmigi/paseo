@@ -6,6 +6,7 @@ import type { HostProfile } from "@/types/host-connection";
 import { buildDaemonWebSocketUrl } from "@/utils/daemon-endpoints";
 import { isWeb } from "@/constants/platform";
 import { i18n } from "@/i18n/i18next";
+import { paseoFiles } from "../../modules/paseo-files";
 
 interface DownloadProgress {
   percent: number;
@@ -135,10 +136,11 @@ export const useDownloadStore = create<DownloadState>()((set, get) => ({
           fileName: resolvedFileName,
           mimeType: tokenResponse.mimeType,
         });
-        get().completeDownload(id);
-        if (savedUri !== null) {
-          await shareSavedFile(savedUri, tokenResponse.mimeType, resolvedFileName);
+        if (savedUri === null) {
+          get().completeDownload(id);
+          return;
         }
+        await finishNativeDownload(id, savedUri, tokenResponse.mimeType, resolvedFileName);
         return;
       }
       if (!downloadTarget.baseUrl) {
@@ -191,9 +193,7 @@ export const useDownloadStore = create<DownloadState>()((set, get) => ({
         throw new Error(i18n.t("downloads.cancelled"));
       }
 
-      get().completeDownload(id);
-
-      await shareSavedFile(result.uri, tokenResponse.mimeType, resolvedFileName);
+      await finishNativeDownload(id, result.uri, tokenResponse.mimeType, resolvedFileName);
     } catch (error) {
       const message = error instanceof Error ? error.message : i18n.t("downloads.failed");
       get().failDownload(id, message);
@@ -378,6 +378,27 @@ async function saveDownloadedBytes({
   const targetFile = resolveDownloadTargetFile(fileName);
   targetFile.write(bytes);
   return targetFile.uri;
+}
+
+/**
+ * Android first copies the file into the shared Downloads folder, so the copy is committed before
+ * the share sheet hands control to another app. The download is marked done or failed before the
+ * sheet opens; the sheet opens either way.
+ */
+async function finishNativeDownload(
+  id: string,
+  uri: string,
+  mimeType: string | null,
+  fileName: string,
+): Promise<void> {
+  const store = useDownloadStore.getState();
+  try {
+    await paseoFiles?.saveToDownloads(uri, sanitizeDownloadFileName(fileName), mimeType);
+    store.completeDownload(id);
+  } catch (error) {
+    store.failDownload(id, error instanceof Error ? error.message : i18n.t("downloads.failed"));
+  }
+  await shareSavedFile(uri, mimeType, fileName);
 }
 
 async function shareSavedFile(

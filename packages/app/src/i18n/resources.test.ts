@@ -377,6 +377,7 @@ describe("translation resources", () => {
         "panels.file.filePanels.builtin.html",
         "panels.file.filePanels.builtin.markdown",
         "panels.file.filePanels.builtin.owner",
+        "panels.file.filePanels.builtin.pdf",
         "panels.file.filePanels.option",
         "providerCatalog.types.acp",
         "providerUsage.timing.resetsAtWeekday",

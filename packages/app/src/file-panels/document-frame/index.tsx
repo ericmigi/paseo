@@ -3,6 +3,8 @@ import { Platform, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
+import { paseoFiles } from "../../../modules/paseo-files";
+import { PdfPages } from "./pdf-pages";
 
 const frameStyle = { flex: 1, backgroundColor: "white" };
 const originWhitelist = ["*"];
@@ -39,6 +41,9 @@ export function DocumentFrame({ url, testID }: { url: string; testID?: string })
   if (!url.startsWith("file:")) return null;
   // The host names a file URL after the file, so its extension is the document's type.
   const extension = urlExtension(url);
+  if (Platform.OS === "android" && extension === "pdf" && paseoFiles) {
+    return <PdfPages url={url} testID={testID} />;
+  }
   if (Platform.OS === "android" && !ANDROID_INLINE_EXTENSIONS.has(extension)) {
     return <UnsupportedDocument extension={extension} testID={testID} />;
   }

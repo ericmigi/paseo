@@ -85,4 +85,13 @@ describe("built-in file panels", () => {
       ).toBeNull();
     },
   );
+
+  it("opens PDFs in the PDF panel", () => {
+    const resolution = resolveFilePanel({
+      file: { path: "/docs/Spec.PDF", kind: "binary" },
+      candidates: builtins,
+      associations: {},
+    });
+    expect(resolution.panel?.id).toBe("builtin:pdf");
+  });
 });
