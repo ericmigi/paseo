@@ -7093,7 +7093,8 @@ export class Session {
       ? new Date(msg.appVisibilityChangedAt)
       : new Date(msg.lastActivityAt);
     const metadata = this.currentClientMetadata();
-    const previousFocusedAgentId = metadata.activity?.focusedAgentId ?? null;
+    const previousActivity = metadata.activity;
+    const previousFocusedAgentId = previousActivity?.focusedAgentId ?? null;
     const previousFocusedTerminalId = metadata.activity?.focusedTerminalId ?? null;
     metadata.activity = {
       deviceType: msg.deviceType,
@@ -7109,11 +7110,33 @@ export class Session {
     ) {
       this.workspaceObservation.scheduleReconcile({ immediate: true });
     }
+    // Opening a chat (or bringing the app back onto it) is a view every device should see.
+    const previouslyVisible = previousActivity?.appVisible ?? false;
+    if (
+      msg.appVisible &&
+      msg.focusedAgentId &&
+      (previousFocusedAgentId !== msg.focusedAgentId || !previouslyVisible)
+    ) {
+      void this.markFocusedAgentViewed(msg.focusedAgentId, new Date(msg.lastActivityAt));
+    }
     if (msg.appVisible && focusedTerminalId) {
       void this.clearFocusedTerminalAttention(focusedTerminalId);
     }
     if (metadata.pushToken) {
       this.pushNotifications.renew(metadata.pushToken);
+    }
+  }
+
+  private async markFocusedAgentViewed(agentId: string, activeAt: Date): Promise<void> {
+    // The heartbeat itself is read-only and unscoped; recording the view is a write.
+    if (!this.authorization.allowsPermission("workspace.write")) return;
+    try {
+      if (this.authorization.hasScope() && !(await this.scopeResolver.allowsAgentId(agentId))) {
+        return;
+      }
+      await this.agentManager.markAgentViewed(agentId, activeAt);
+    } catch (error) {
+      this.sessionLogger.warn({ err: error, agentId }, "Failed to record agent view");
     }
   }
 

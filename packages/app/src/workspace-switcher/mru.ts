@@ -30,8 +30,18 @@ export function recordWorkspaceVisit(selection: ActiveWorkspaceSelection): void 
   workspaceMruStore.recordVisit(selection);
 }
 
+const CHAT_VISIT_REFRESH_MS = 5_000;
+
 export function recordChatVisit(visit: ChatVisit): void {
-  chatMruStore.recordVisit(visit);
+  const now = Date.now();
+  const head = chatMruStore.getOrder()[0];
+  // Ctrl+Tab and pane focus record the same chat back to back; skip rewriting a fresh head.
+  const sameChat =
+    head?.serverId === visit.serverId &&
+    head.agentId === visit.agentId &&
+    head.workspaceId === visit.workspaceId;
+  if (sameChat && now - (head.visitedAt ?? 0) < CHAT_VISIT_REFRESH_MS) return;
+  chatMruStore.recordVisit({ ...visit, visitedAt: now });
 }
 
 export function hydrateWorkspaceMru(): Promise<void> {

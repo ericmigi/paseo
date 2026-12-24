@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
-import { createWorkspaceMruStore, type WorkspaceMruStorage } from "./mru-store";
+import { createChatMruStore, createWorkspaceMruStore, type WorkspaceMruStorage } from "./mru-store";
 
 class InMemoryWorkspaceMruStorage implements WorkspaceMruStorage {
   private finishRead: ((value: string | null) => void) | null = null;
@@ -145,3 +145,26 @@ describe("workspace MRU store", () => {
     ]);
   });
 });
+
+describe("chat MRU store", () => {
+  it("refreshes the visit time when the chat already on top is opened again", () => {
+    const storage = new InMemoryWorkspaceMruStorage();
+    const store = createChatMruStore(storage);
+    const chat = { serverId: "host-a", workspaceId: "ws", agentId: "a" };
+
+    store.recordVisit({ ...chat, visitedAt: 1 });
+    store.recordVisit({ ...visitOther(), visitedAt: 2 });
+    store.recordVisit({ ...chat, visitedAt: 3 });
+    store.recordVisit({ ...chat, visitedAt: 4 });
+
+    expect(store.getOrder()).toEqual([
+      { ...chat, visitedAt: 4 },
+      { ...visitOther(), visitedAt: 2 },
+    ]);
+    expect(storage.getSavedEntries()).toEqual(store.getOrder());
+  });
+});
+
+function visitOther() {
+  return { serverId: "host-a", workspaceId: "ws", agentId: "b" };
+}

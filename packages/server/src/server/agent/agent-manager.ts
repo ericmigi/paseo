@@ -1018,6 +1018,8 @@ interface ManagedAgentBase {
   lastSettledTurnId?: string | null;
   /** When the agent's last turn ended. Unlike the attention time, reading the agent keeps it. */
   lastSettledAt?: Date | null;
+  /** When a visible client last opened this agent; shared so every device orders recents alike. */
+  lastViewedAt?: Date | null;
   /**
    * Set when a timeline write the run did not wait for failed, so the history is missing items.
    * Kept as `lastError` and an error lifecycle through the turn's end; the next run clears it.
@@ -1451,11 +1453,29 @@ function resolveResumeConfigAndHandle(
   return { mergedConfig, resumeHandle };
 }
 
-/** The stored record's last settled turn, for a session reopened from it. */
+// shortcut: a fixed 60s cooldown bounds writes from focus flapping; tune if recents feel stale.
+const VIEW_COOLDOWN_MS = 60_000;
+
+/** A view counts when the client was active after the last one and the cooldown has passed. */
+export function shouldRecordView(
+  previous: Date | null,
+  activeAt: Date,
+  now: Date,
+  options?: { latestView: boolean },
+): boolean {
+  if (!previous) return true;
+  if (activeAt <= previous) return false;
+  // Returning to a chat after another one was opened always counts (A, B, then A again).
+  if (options && !options.latestView) return true;
+  return now.getTime() - previous.getTime() >= VIEW_COOLDOWN_MS;
+}
+
+/** The stored record's last settled turn and last view, for a session reopened from it. */
 function storedLastSettled(record: StoredAgentRecord) {
   return {
     lastSettledTurnId: record.lastSettledTurnId ?? null,
     lastSettledAt: record.lastSettledAt ? new Date(record.lastSettledAt) : null,
+    lastViewedAt: record.lastViewedAt ? new Date(record.lastViewedAt) : null,
   };
 }
 
@@ -1470,8 +1490,7 @@ function toResumeOptionsFromStored(storedRecord: StoredAgentRecord) {
     workspaceId: storedRecord.workspaceId,
     owner: storedRecord.owner,
     background: storedRecord.background,
-    lastSettledTurnId: storedRecord.lastSettledTurnId ?? null,
-    lastSettledAt: storedRecord.lastSettledAt ? new Date(storedRecord.lastSettledAt) : null,
+    ...storedLastSettled(storedRecord),
     approveProjectResources: !storedRecord.archivedAt,
   };
 }
@@ -1526,6 +1545,7 @@ function extractSwitchSourceFromLive(
     lastUserMessageAt: live.lastUserMessageAt,
     lastSettledTurnId: live.lastSettledTurnId ?? null,
     lastSettledAt: live.lastSettledAt ?? null,
+    lastViewedAt: live.lastViewedAt ?? null,
     baseConfig: live.config as Partial<AgentSessionConfig>,
     internal: Boolean(live.internal || storedRecord?.internal),
     titleCandidate: live.config.title ?? storedRecord?.title ?? undefined,
@@ -1553,6 +1573,7 @@ function extractSwitchSourceFromStored(storedRecord: StoredAgentRecord) {
       : null,
     lastSettledTurnId: storedRecord.lastSettledTurnId ?? null,
     lastSettledAt: storedRecord.lastSettledAt ? new Date(storedRecord.lastSettledAt) : null,
+    lastViewedAt: storedRecord.lastViewedAt ? new Date(storedRecord.lastViewedAt) : null,
     baseConfig: storedRecord.config ?? undefined,
     internal: Boolean(storedRecord.internal),
     titleCandidate: storedRecord.title ?? undefined,
@@ -3919,6 +3940,7 @@ export class AgentManager {
         lastUserMessageAt: source.lastUserMessageAt,
         lastSettledTurnId: source.lastSettledTurnId,
         lastSettledAt: source.lastSettledAt,
+        lastViewedAt: source.lastViewedAt,
         initialTitle: source.persistedTitle,
         previousSessions,
         restoring: true,
@@ -4124,6 +4146,7 @@ export class AgentManager {
         lastError: preservedLastError,
         lastSettledTurnId: existing.lastSettledTurnId ?? null,
         lastSettledAt: existing.lastSettledAt ?? null,
+        lastViewedAt: existing.lastViewedAt ?? null,
         attention: preservedAttention,
         restoring: true,
       }).then((snapshot) => {
@@ -5465,6 +5488,44 @@ export class AgentManager {
       attentionReason: null,
       attentionTimestamp: null,
     };
+    await registry.upsert(nextRecord);
+    this.dispatchStoredAgentUpdated(nextRecord);
+  }
+
+  /**
+   * Records that a visible client opened the agent, so every device orders recents alike.
+   * `activeAt` is the client's last user activity: a reconnect parked on an old chat is no view.
+   */
+  async markAgentViewed(agentId: string, activeAt: Date = new Date()): Promise<void> {
+    return this.runLifecycleMutation(agentId, () =>
+      this.markAgentViewedUnlocked(agentId, activeAt),
+    );
+  }
+
+  /** The agent whose view was recorded last, so a return to an older chat skips the cooldown. */
+  private lastViewedAgentId: string | null = null;
+
+  private async markAgentViewedUnlocked(agentId: string, activeAt: Date): Promise<void> {
+    const viewedAt = new Date();
+    const latest = { latestView: this.lastViewedAgentId === agentId };
+    const agent = this.agents.get(agentId);
+    if (agent) {
+      if (agent.internal || agent.background) return;
+      if (!shouldRecordView(agent.lastViewedAt ?? null, activeAt, viewedAt, latest)) return;
+      if ((await this.registry?.get(agentId))?.archivedAt) return;
+      this.lastViewedAgentId = agentId;
+      agent.lastViewedAt = viewedAt;
+      await this.persistSnapshot(agent);
+      this.emitState(agent, { persist: false });
+      return;
+    }
+    const registry = this.requireRegistry();
+    const record = await registry.get(agentId);
+    if (!record || record.internal || record.background || record.archivedAt) return;
+    const previous = record.lastViewedAt ? new Date(record.lastViewedAt) : null;
+    if (!shouldRecordView(previous, activeAt, viewedAt, latest)) return;
+    this.lastViewedAgentId = agentId;
+    const nextRecord: StoredAgentRecord = { ...record, lastViewedAt: viewedAt.toISOString() };
     await registry.upsert(nextRecord);
     this.dispatchStoredAgentUpdated(nextRecord);
   }
@@ -7939,6 +8000,7 @@ export class AgentManager {
       lastError?: string;
       lastSettledTurnId?: string | null;
       lastSettledAt?: Date | null;
+      lastViewedAt?: Date | null;
       attention?: AttentionState;
       /**
        * Bringing a known agent back, rather than starting a new one. Its timestamps and
@@ -8267,6 +8329,7 @@ export class AgentManager {
           lastError?: string;
           lastSettledTurnId?: string | null;
           lastSettledAt?: Date | null;
+          lastViewedAt?: Date | null;
           attention?: AttentionState;
           persistence?: AgentPersistenceHandle;
           workspaceId?: string;
@@ -8320,6 +8383,7 @@ export class AgentManager {
       lastError: options.lastError,
       lastSettledTurnId: options.lastSettledTurnId ?? null,
       lastSettledAt: options.lastSettledAt ?? null,
+      lastViewedAt: options.lastViewedAt ?? null,
       attention: resolveInitialAttention(options.attention),
       internal: config.internal ?? false,
       background: params.background,

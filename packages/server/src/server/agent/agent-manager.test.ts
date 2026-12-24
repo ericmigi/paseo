@@ -19,6 +19,7 @@ import {
   AgentManager,
   AgentManagerShuttingDownError,
   commandMayHaveChangedExternalState,
+  shouldRecordView,
   type AgentManagerEvent,
   type ManagedAgent,
 } from "./agent-manager.js";
@@ -8656,6 +8657,80 @@ test("markAgentUnread restores error attention on a read errored agent", async (
     requiresAttention: true,
     attentionReason: "error",
   });
+});
+
+test("markAgentViewed records the view on the live agent, its payload and storage", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-mark-viewed-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const manager = new AgentManager({
+    clients: { codex: new TestAgentClient() },
+    registry: storage,
+    logger,
+  });
+  onTestFinished(async () => {
+    await manager.closeAgent(agent.id);
+    await manager.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  const before = Date.now();
+
+  await manager.markAgentViewed(agent.id);
+
+  const viewedAt = manager.getAgent(agent.id)?.lastViewedAt;
+  expect(viewedAt?.getTime()).toBeGreaterThanOrEqual(before);
+  expect(toAgentPayload(manager.getAgent(agent.id)!).lastViewedAt).toBe(viewedAt?.toISOString());
+  expect((await storage.get(agent.id))?.lastViewedAt).toBe(viewedAt?.toISOString());
+
+  // Within the cooldown, or with no activity since the last view, nothing is rewritten.
+  await manager.markAgentViewed(agent.id);
+  expect(manager.getAgent(agent.id)?.lastViewedAt).toBe(viewedAt);
+
+  await manager.reloadAgentSession(agent.id);
+  expect(manager.getAgent(agent.id)?.lastViewedAt?.toISOString()).toBe(viewedAt?.toISOString());
+});
+
+test("markAgentViewed writes a closed agent's record and skips an archived one", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-mark-viewed-stored-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const manager = new AgentManager({
+    clients: { codex: new TestAgentClient() },
+    registry: storage,
+    logger,
+  });
+  onTestFinished(() => rmSync(workdir, { recursive: true, force: true }));
+  const closed = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  const archived = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  await manager.closeAgent(closed.id);
+  await manager.archiveAgent(archived.id);
+  await manager.flush();
+
+  await manager.markAgentViewed(closed.id);
+  await manager.markAgentViewed(archived.id);
+
+  expect((await storage.get(closed.id))?.lastViewedAt).toEqual(expect.any(String));
+  expect((await storage.get(archived.id))?.lastViewedAt).toBeUndefined();
+});
+
+test("shouldRecordView needs activity after the last view and a passed cooldown", () => {
+  const previous = new Date("2026-12-24T10:00:00Z");
+  const later = new Date("2026-12-24T10:05:00Z");
+  expect(shouldRecordView(null, later, later)).toBe(true);
+  expect(shouldRecordView(previous, later, later)).toBe(true);
+  // A reconnect parked on a chat with no activity since the last view.
+  expect(shouldRecordView(previous, new Date("2026-12-24T09:59:00Z"), later)).toBe(false);
+  // Focus flapping inside the cooldown.
+  expect(shouldRecordView(previous, later, new Date("2026-12-24T10:00:30Z"))).toBe(false);
+  // Back to this chat after another one was opened: the cooldown does not apply.
+  const soon = new Date("2026-12-24T10:00:30Z");
+  expect(shouldRecordView(previous, soon, soon, { latestView: false })).toBe(true);
+  expect(shouldRecordView(previous, soon, soon, { latestView: true })).toBe(false);
 });
 
 test("a finished turn keeps its settled time after the agent is read", async () => {

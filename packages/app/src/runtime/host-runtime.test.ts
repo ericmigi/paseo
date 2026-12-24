@@ -5167,6 +5167,7 @@ describe("HostRuntimeStore", () => {
         updatedAt: new Date(stale.updatedAt),
         lastUserMessageAt: null,
         lastSettledAt: null,
+        lastViewedAt: null,
         lastActivityAt: new Date(stale.updatedAt),
         archivedAt: stale.archivedAt ? new Date(stale.archivedAt) : null,
         attentionTimestamp: stale.attentionTimestamp ? new Date(stale.attentionTimestamp) : null,

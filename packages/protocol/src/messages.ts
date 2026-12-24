@@ -1153,6 +1153,8 @@ export const AgentSnapshotPayloadSchema = z.object({
   lastUserMessageAt: z.string().nullable(),
   /** When the last turn ended; kept after the agent is read. Absent from older daemons. */
   lastSettledAt: z.string().optional(),
+  /** When a visible client last opened this agent, from any device. Absent from older daemons. */
+  lastViewedAt: z.string().optional(),
   status: AgentStatusSchema,
   backgroundWork: AgentBackgroundWorkSummarySchema.optional(),
   /**

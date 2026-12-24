@@ -93,6 +93,8 @@ export interface Agent {
   updatedAt: Date;
   lastUserMessageAt: Date | null;
   lastSettledAt?: Date | null;
+  /** When any device last opened this agent (daemon-recorded). */
+  lastViewedAt?: Date | null;
   lastActivityAt: Date;
   capabilities: AgentCapabilityFlags;
   currentModeId: string | null;

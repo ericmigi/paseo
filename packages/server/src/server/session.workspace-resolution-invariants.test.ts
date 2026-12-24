@@ -118,6 +118,7 @@ function createHarness(input: {
       archiveAgent: async () => ({ archivedAt: new Date().toISOString() }),
       archiveSnapshot: async () => ({}),
       clearAgentAttention: async () => {},
+      markAgentViewed: async () => {},
       notifyAgentState: () => {},
     }),
     agentStorage: createStub<SessionOptions["agentStorage"]>({

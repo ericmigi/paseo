@@ -17,8 +17,11 @@ export function reconcileAgentDirectory(input: {
     const previousEntry = entries.get(delta.agent.id);
     const acceptedAgent = acceptAgentDirectoryUpdate(previousEntry?.agent, delta.agent);
     // An upsert without a project keeps the one already known; null means no project.
+    // The incoming upsert won when its `updatedAt` was kept (it may carry a kept view time).
     const deltaProject =
-      acceptedAgent === delta.agent && delta.project !== undefined ? delta.project : undefined;
+      acceptedAgent.updatedAt === delta.agent.updatedAt && delta.project !== undefined
+        ? delta.project
+        : undefined;
     entries.set(delta.agent.id, {
       agent: acceptedAgent,
       project: resolveProjectPlacement({

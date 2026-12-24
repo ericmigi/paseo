@@ -117,6 +117,7 @@ function readLiveChatCandidates(): SwitcherChatCandidate[] {
         chatKey: `${serverId}:${agent.id}`,
         chatTitle: resolveAgentLabel(agent.title) || agent.id,
         activityAt: agentActivityAt(agent),
+        viewedAt: agent.lastViewedAt ?? null,
       });
     }
   }

@@ -1,3 +1,4 @@
+import equal from "fast-deep-equal";
 import { z } from "zod";
 import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
 
@@ -14,6 +15,8 @@ export interface WorkspaceMruStorage {
 /** A chat the user opened: the agent and the workspace it was open in. */
 export interface ChatVisit extends ActiveWorkspaceSelection {
   agentId: string;
+  /** Epoch ms of the visit; absent on entries saved before it was recorded. */
+  visitedAt?: number;
 }
 
 const WorkspaceMruEntrySchema: z.ZodType<ActiveWorkspaceSelection> = z.strictObject({
@@ -25,6 +28,7 @@ const ChatMruEntrySchema: z.ZodType<ChatVisit> = z.strictObject({
   serverId: z.string().trim().min(1),
   workspaceId: z.string().trim().min(1),
   agentId: z.string().trim().min(1),
+  visitedAt: z.number().optional(),
 });
 
 export interface MruStore<T> {
@@ -89,6 +93,10 @@ function createMruStore<T>(
     const normalized = result.data;
     const head = order[0];
     if (head && entry.keyOf(head) === entry.keyOf(normalized)) {
+      if (equal(head, normalized)) return;
+      order = [normalized, ...order.slice(1)];
+      notify();
+      persist(order);
       return;
     }
     order = dedupeAndCap([normalized, ...order]);

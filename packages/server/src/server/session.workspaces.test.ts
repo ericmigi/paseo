@@ -630,6 +630,7 @@ function createSessionForWorkspaceTests(
     unarchiveSnapshot: async () => true,
     clearAgentAttention: async () => {},
     markAgentUnread: async () => {},
+    markAgentViewed: async () => {},
     notifyAgentState: () => {},
     ...options.agentManager,
   });

@@ -167,6 +167,7 @@ export function toStoredAgentRecord(
     lastError: agent.lastError ?? undefined,
     ...(agent.lastSettledTurnId ? { lastSettledTurnId: agent.lastSettledTurnId } : {}),
     ...(agent.lastSettledAt ? { lastSettledAt: agent.lastSettledAt.toISOString() } : {}),
+    ...(agent.lastViewedAt ? { lastViewedAt: agent.lastViewedAt.toISOString() } : {}),
     requiresAttention: agent.attention.requiresAttention,
     attentionReason: agent.attention.requiresAttention ? agent.attention.attentionReason : null,
     attentionTimestamp: agent.attention.requiresAttention
@@ -225,6 +226,7 @@ export function toAgentPayload(
     updatedAt: agent.updatedAt.toISOString(),
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
     ...(agent.lastSettledAt ? { lastSettledAt: agent.lastSettledAt.toISOString() } : {}),
+    ...(agent.lastViewedAt ? { lastViewedAt: agent.lastViewedAt.toISOString() } : {}),
     ...projectAgentStatusAndTurn(agent),
     lastSettledTurnId: agent.lastSettledTurnId ?? null,
     capabilities: projectCapabilities(agent),
@@ -477,6 +479,7 @@ function buildStoredAgentPayload(
     updatedAt: updatedAt.toISOString(),
     lastUserMessageAt: lastUserMessageAt ? lastUserMessageAt.toISOString() : null,
     ...(record.lastSettledAt ? { lastSettledAt: record.lastSettledAt } : {}),
+    ...(record.lastViewedAt ? { lastViewedAt: record.lastViewedAt } : {}),
     status: record.lastStatus,
     lastSettledTurnId: record.lastSettledTurnId ?? null,
     ...visibleStoredActivity(record, resolved),

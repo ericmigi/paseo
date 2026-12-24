@@ -50,6 +50,28 @@ describe("buildChatSwitcherCandidates", () => {
     expect(candidates.map((item) => item.agentId)).toEqual(["a", "b", "c"]);
   });
 
+  it("orders by the later of this device's visit and any device's view", () => {
+    const at = (time: string) => new Date(`2026-12-05T${time}:00Z`).getTime();
+    const candidates = buildChatSwitcherCandidates({
+      // Local order says a, b, legacy; another device opened c most recently and b after a.
+      mru: [
+        { ...visit("a"), visitedAt: at("03:00") },
+        { ...visit("b"), visitedAt: at("02:00") },
+        visit("legacy"),
+      ],
+      current: null,
+      availableChats: [
+        makeChat("a"),
+        makeChat("b", { viewedAt: new Date(at("04:00")) }),
+        makeChat("c", { viewedAt: new Date(at("05:00")) }),
+        makeChat("legacy"),
+        makeChat("never"),
+      ],
+    });
+
+    expect(candidates.map((item) => item.agentId)).toEqual(["c", "b", "a", "legacy", "never"]);
+  });
+
   it("lists two chats of one workspace as separate rows", () => {
     const candidates = buildChatSwitcherCandidates({
       mru: [visit("one"), visit("two")],

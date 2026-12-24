@@ -36,6 +36,8 @@ export interface SwitcherChatCandidate extends SwitcherWorkspaceCandidate {
   /** `serverId:agentId`. */
   chatKey: string;
   chatTitle: string;
+  /** When any device last opened the chat, as the daemon recorded it. */
+  viewedAt?: Date | null;
 }
 
 /** The chat on screen, or only its workspace when no chat tab is focused. */
@@ -95,8 +97,23 @@ export function buildChatSwitcherCandidates(input: {
   if (input.current?.agentId) {
     includeByKey(`${input.current.serverId}:${input.current.agentId}`);
   }
+  // This device's visits and the daemon's view times (shared by every device) make one order.
+  // Visits saved before times were recorded sort last, in their saved order (stable sort).
+  const viewedAtByKey = new Map<string, number>();
   for (const visit of input.mru) {
-    includeByKey(`${visit.serverId}:${visit.agentId}`);
+    const key = `${visit.serverId}:${visit.agentId}`;
+    if (viewedAtByKey.has(key)) continue;
+    const sharedAt = eligibleByKey.get(key)?.viewedAt?.getTime() ?? 0;
+    viewedAtByKey.set(key, Math.max(visit.visitedAt ?? 0, sharedAt));
+  }
+  for (const chat of eligibleByKey.values()) {
+    if (chat.viewedAt && !viewedAtByKey.has(chat.chatKey)) {
+      viewedAtByKey.set(chat.chatKey, chat.viewedAt.getTime());
+    }
+  }
+  const byView = [...viewedAtByKey.entries()].sort((left, right) => right[1] - left[1]);
+  for (const [key] of byView) {
+    includeByKey(key);
   }
 
   const remaining = [...eligibleByKey.values()]

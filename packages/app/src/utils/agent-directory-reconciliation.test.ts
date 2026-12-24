@@ -143,6 +143,40 @@ describe("agent directory reconciliation", () => {
     expect(result[0]?.project?.projectName).toBe("renamed project");
   });
 
+  it("keeps the later view time whichever upsert wins, and still takes a newer project", () => {
+    const snapshotEntry = entry("agent", "idle");
+    const newerProject = { ...snapshotEntry.project!, projectName: "renamed project" };
+    const viewedAt = "2026-07-12T10:30:00.000Z";
+    const result = reconcileAgentDirectory({
+      snapshot: [{ ...snapshotEntry, agent: { ...snapshotEntry.agent, lastViewedAt: viewedAt } }],
+      deltas: [
+        {
+          kind: "upsert",
+          agent: { ...snapshot("agent", "running"), updatedAt: "2026-07-12T11:00:00.000Z" },
+          project: newerProject,
+        },
+        {
+          kind: "upsert",
+          agent: {
+            ...snapshot("agent", "idle"),
+            updatedAt: "2026-07-12T10:00:00.000Z",
+            lastViewedAt: "2026-07-12T10:45:00.000Z",
+          },
+        },
+      ],
+    });
+
+    expect({
+      status: result[0]?.agent.status,
+      lastViewedAt: result[0]?.agent.lastViewedAt,
+      projectName: result[0]?.project?.projectName,
+    }).toEqual({
+      status: "running",
+      lastViewedAt: "2026-07-12T10:45:00.000Z",
+      projectName: "renamed project",
+    });
+  });
+
   it("clears a snapshot stop when a newer buffered upsert is running", () => {
     const result = reconcileAgentDirectory({
       snapshot: [entry("agent", "idle")],

@@ -64,8 +64,13 @@ export function derivePendingPermissionKey(
   return `${agentId}:${fallbackId}`;
 }
 
-function projectLastSettledAt(agent: Agent): Pick<AgentSnapshotPayload, "lastSettledAt"> {
-  return agent.lastSettledAt ? { lastSettledAt: agent.lastSettledAt.toISOString() } : {};
+function projectLastSettledAt(
+  agent: Agent,
+): Pick<AgentSnapshotPayload, "lastSettledAt" | "lastViewedAt"> {
+  return {
+    ...(agent.lastSettledAt ? { lastSettledAt: agent.lastSettledAt.toISOString() } : {}),
+    ...(agent.lastViewedAt ? { lastViewedAt: agent.lastViewedAt.toISOString() } : {}),
+  };
 }
 
 export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
@@ -136,6 +141,7 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
     updatedAt,
     lastUserMessageAt,
     lastSettledAt: snapshot.lastSettledAt ? new Date(snapshot.lastSettledAt) : null,
+    lastViewedAt: snapshot.lastViewedAt ? new Date(snapshot.lastViewedAt) : null,
     lastActivityAt: updatedAt,
     capabilities: snapshot.capabilities,
     currentModeId: snapshot.currentModeId,
