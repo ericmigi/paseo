@@ -58,6 +58,11 @@ vi.mock("react-native-unistyles", () => ({
   useUnistyles: () => ({ theme }),
 }));
 
+const { saveViewedFileMock } = vi.hoisted(() => ({
+  saveViewedFileMock: vi.fn(async (_input: unknown) => {}),
+}));
+vi.mock("@/stores/download-store", () => ({ saveViewedFile: saveViewedFileMock }));
+
 vi.mock("@/constants/platform", () => ({
   isWeb: true,
   isNative: false,
@@ -134,6 +139,7 @@ let root: Root | null = null;
 let container: HTMLElement | null = null;
 
 beforeEach(() => {
+  saveViewedFileMock.mockClear();
   const dom = new JSDOM("<!doctype html><html><body></body></html>");
   dom.window.requestAnimationFrame = vi.fn(() => 1);
   dom.window.cancelAnimationFrame = vi.fn();
@@ -211,6 +217,18 @@ describe("AttachmentLightbox", () => {
     click(backdrop!);
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves the shown image under its attachment name", () => {
+    render(<AttachmentLightbox source={attachmentSource} onClose={vi.fn()} />);
+
+    click(document.querySelector('[data-testid="attachment-lightbox-download"]')!);
+
+    expect(saveViewedFileMock).toHaveBeenCalledWith({
+      url: "blob:preview",
+      fileName: imageMetadata.fileName,
+      mimeType: imageMetadata.mimeType,
+    });
   });
 
   it("calls onClose when the close button is pressed", () => {

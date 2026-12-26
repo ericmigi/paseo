@@ -90,6 +90,9 @@ export function ZoomableImage({
         // The viewport already fits the image's aspect ratio. On Android, fill selects
         // Expo Image's bitmap size cap while preserving detail below that cap for zoom.
         contentFit={Platform.OS === "android" ? "fill" : "contain"}
+        // iOS otherwise resizes the decoded image to the view's frame at load time, so the
+        // viewer shows a reduced copy that blurs at fit and more on zoom. Android keeps its cap.
+        allowDownscaling={Platform.OS === "android"}
         onError={onError}
         onLoad={handleLoad}
         source={source}

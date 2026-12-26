@@ -1,9 +1,10 @@
 import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import { Modal } from "@/components/ui/modal";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Download from "lucide-react-native/icons/download";
 import X from "lucide-react-native/icons/x";
 import { useTranslation } from "react-i18next";
 import type { AttachmentMetadata } from "@/attachments/types";
@@ -19,6 +20,8 @@ import { ZoomableImage } from "@/components/zoomable-viewport/image";
 import type { ViewportSize } from "@/components/zoomable-viewport/geometry";
 import { useGlobalOverlayLayer } from "@/lib/overlay-root";
 import { WindowSafeArea } from "@/window-layout";
+import { saveViewedFile } from "@/stores/download-store";
+import { viewedFileName } from "@/utils/viewed-file-name";
 
 export type ImageLightboxSource =
   | { type: "attachment"; metadata: AttachmentMetadata }
@@ -73,8 +76,16 @@ export function AttachmentLightbox({ source, onClose }: AttachmentLightboxProps)
     onKeyDown: handleOverlayKeyDown,
   });
 
+  const { download, downloadError } = useImageDownload(url, metadata);
+
   const actions = useMemo(
     () => [
+      {
+        icon: Download,
+        label: t("workspace.fileActions.download"),
+        onPress: download,
+        testID: "attachment-lightbox-download",
+      },
       {
         icon: X,
         label: t("message.attachments.closeImage"),
@@ -82,7 +93,7 @@ export function AttachmentLightbox({ source, onClose }: AttachmentLightboxProps)
         testID: "attachment-lightbox-close",
       },
     ],
-    [onClose, t],
+    [download, onClose, t],
   );
 
   const handleImageError = useCallback(() => setErrored(true), []);
@@ -124,6 +135,11 @@ export function AttachmentLightbox({ source, onClose }: AttachmentLightboxProps)
                     uri={url}
                   />
                 ) : null}
+                {downloadError ? (
+                  <Text testID="attachment-lightbox-download-error" style={styles.downloadError}>
+                    {downloadError}
+                  </Text>
+                ) : null}
               </LightboxImageArea>
             </View>
           </WindowChromeRootRegion>
@@ -131,6 +147,31 @@ export function AttachmentLightbox({ source, onClose }: AttachmentLightboxProps)
       </View>
     </Modal>
   );
+}
+
+/** Saves the shown image. A failure shows inside the lightbox: a toast would sit behind the Modal. */
+function useImageDownload(
+  url: string | null,
+  metadata: AttachmentMetadata | null,
+): { download: () => void; downloadError: string | null } {
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const mimeType = metadata?.mimeType ?? null;
+  const fileName = metadata?.fileName || (url ? viewedFileName(url, mimeType) : "image");
+  useEffect(() => setDownloadError(null), [url]);
+  const download = useCallback(() => {
+    if (!url || inFlight.current) return;
+    inFlight.current = true;
+    setDownloadError(null);
+    saveViewedFile({ url, fileName, mimeType })
+      .catch((error: unknown) => {
+        setDownloadError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        inFlight.current = false;
+      });
+  }, [fileName, mimeType, url]);
+  return { download, downloadError };
 }
 
 function LightboxImageArea({ children }: { children: ReactNode }) {
@@ -190,5 +231,12 @@ const styles = StyleSheet.create((theme) => ({
   errorText: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
+  },
+  downloadError: {
+    position: "absolute",
+    bottom: SPACING[4],
+    alignSelf: "center",
+    color: theme.colors.destructive,
+    fontSize: theme.fontSize.sm,
   },
 }));

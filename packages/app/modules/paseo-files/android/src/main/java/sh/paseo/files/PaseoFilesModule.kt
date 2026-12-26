@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -28,7 +29,7 @@ class PaseoFilesModule : Module() {
       val resolver = context.contentResolver
       val values = ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-        put(MediaStore.Downloads.MIME_TYPE, normalizeMimeType(mimeType))
+        put(MediaStore.Downloads.MIME_TYPE, normalizeMimeType(mimeType, fileName))
         put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
         put(MediaStore.Downloads.IS_PENDING, 1)
       }
@@ -127,8 +128,10 @@ class PaseoFilesModule : Module() {
   private fun sha256(value: String): String =
     MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 
-  private fun normalizeMimeType(mimeType: String?): String =
-    mimeType?.substringBefore(';')?.trim()?.ifEmpty { null } ?: "application/octet-stream"
+  private fun normalizeMimeType(mimeType: String?, fileName: String): String =
+    mimeType?.substringBefore(';')?.trim()?.ifEmpty { null }
+      ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(fileName.substringAfterLast('.', "").lowercase())
+      ?: "application/octet-stream"
 
   companion object {
     private const val MAX_PAGE_WIDTH = 2048

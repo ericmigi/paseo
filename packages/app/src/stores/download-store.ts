@@ -7,6 +7,7 @@ import { buildDaemonWebSocketUrl } from "@/utils/daemon-endpoints";
 import { isWeb } from "@/constants/platform";
 import { i18n } from "@/i18n/i18next";
 import { paseoFiles } from "../../modules/paseo-files";
+import { parseDataUrl } from "@/attachments/utils";
 
 interface DownloadProgress {
   percent: number;
@@ -399,6 +400,96 @@ async function finishNativeDownload(
     store.failDownload(id, error instanceof Error ? error.message : i18n.t("downloads.failed"));
   }
   await shareSavedFile(uri, mimeType, fileName);
+}
+
+/**
+ * Saves a file the app is already showing, such as an image in the lightbox: the browser's
+ * download on web; on native the share sheet, after Android copies it into Downloads. Failures
+ * reject with a readable message.
+ */
+export async function saveViewedFile(input: {
+  url: string;
+  fileName: string;
+  mimeType: string | null;
+}): Promise<void> {
+  const fileName = sanitizeDownloadFileName(input.fileName);
+  try {
+    if (isWeb) {
+      await saveViewedFileInBrowser(input.url, fileName);
+      return;
+    }
+    const mimeType = input.mimeType ?? dataUrlMimeType(input.url);
+    const uri = await stageViewedFile(input.url, fileName);
+    let saveError: unknown = null;
+    try {
+      await paseoFiles?.saveToDownloads(uri, fileName, mimeType);
+    } catch (error) {
+      saveError = error;
+    }
+    try {
+      await shareSavedFile(uri, mimeType, fileName);
+    } catch (error) {
+      throw saveError ?? error;
+    }
+    if (saveError) throw saveError;
+  } catch (error) {
+    console.warn("[downloads] saving a shown file failed", error);
+    throw new Error(i18n.t("downloads.failed"), { cause: error });
+  }
+}
+
+async function saveViewedFileInBrowser(url: string, fileName: string): Promise<void> {
+  let blob: Blob | null = null;
+  try {
+    const response = await fetch(url);
+    if (response.ok) blob = await response.blob();
+  } catch {
+    // A cross-origin image without CORS: let the browser fetch it as a link instead.
+  }
+  if (blob) {
+    saveBrowserFile(blob, fileName);
+    return;
+  }
+  if (typeof document === "undefined") throw new Error("No document to download from.");
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.target = "_blank";
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/** A local file named `fileName` holding the shown file, so the share sheet shows that name. */
+async function stageViewedFile(url: string, fileName: string): Promise<string> {
+  if (/^data:/i.test(url)) {
+    const target = resolveDownloadTargetFile(fileName);
+    target.write(parseDataUrl(url).base64, { encoding: "base64" });
+    return target.uri;
+  }
+  if (/^https?:/i.test(url)) {
+    const target = resolveDownloadTargetFile(fileName);
+    // createDownloadResumable, not downloadAsync: the desktop adapter only provides this one.
+    const result = await LegacyFileSystem.createDownloadResumable(url, target.uri).downloadAsync();
+    if (!result || result.status < 200 || result.status >= 300) {
+      if (target.exists) target.delete();
+      throw new Error(`HTTP ${result?.status ?? "error"}`);
+    }
+    return result.uri;
+  }
+  if (/^file:/i.test(url)) {
+    const source = new FSFile(url);
+    if (source.name === fileName) return url;
+    const target = resolveDownloadTargetFile(fileName);
+    await source.copy(target);
+    return target.uri;
+  }
+  throw new Error(`Unsupported URL: ${url.slice(0, 16)}`);
+}
+
+function dataUrlMimeType(url: string): string | null {
+  return /^data:([^;,]+)/i.exec(url)?.[1] ?? null;
 }
 
 async function shareSavedFile(
