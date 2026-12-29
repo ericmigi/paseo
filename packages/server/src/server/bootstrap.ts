@@ -469,6 +469,11 @@ export interface PaseoDaemonConfig {
       model?: string;
       thinkingOptionId?: string;
     }>;
+    chatSearchProviders?: Array<{
+      provider: string;
+      model?: string;
+      thinkingOptionId?: string;
+    }>;
     instructions?: string;
   };
   providerOverrides?: Record<string, ProviderOverride>;
@@ -579,6 +584,9 @@ function createInitialMetadataGenerationConfig(
   const instructions = config.metadataGeneration?.instructions?.trim();
   return {
     providers: config.metadataGeneration?.providers ?? [],
+    ...(config.metadataGeneration?.chatSearchProviders
+      ? { chatSearchProviders: config.metadataGeneration.chatSearchProviders }
+      : {}),
     ...(instructions ? { instructions } : {}),
   };
 }

@@ -31,7 +31,14 @@ import {
   type WorkspaceBaseBranchService,
 } from "./session/workspace-base-branch/service.js";
 import type { WorkspaceBaseBranchSetRequest } from "@getpaseo/protocol/messages";
-import { searchAgentHistory } from "./agent/chat-search/history-search.js";
+import {
+  readChatExcerpts,
+  searchAgentHistory,
+  type HistorySearchMatch,
+} from "./agent/chat-search/history-search.js";
+import { generateStructuredAgentResponseWithFallback } from "./agent/agent-response-loop.js";
+import { searchableChats } from "./agent/chat-search/searchable-chats.js";
+import { searchChatsByMeaning, toolFreeOptions } from "./agent/chat-search/meaning-search.js";
 import {
   AuthenticationSession,
   createAuthenticationSession,
@@ -72,7 +79,7 @@ import {
 import { handleSyncRequest } from "./sync/index.js";
 import { legacyWireEpoch, readLegacyWireCursor } from "./session/legacy-rewind-epoch/index.js";
 import { v4 as uuidv4 } from "uuid";
-import { lstat, mkdtemp, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
 import { basename, join, resolve, sep } from "path";
 import { homedir } from "node:os";
 import { CLIENT_CAPS, type ClientCapability } from "@getpaseo/protocol/client-capabilities";
@@ -231,7 +238,11 @@ import {
   type ResolvedAgentPrompt,
   type WorkspaceNamingContext,
 } from "./agent/prompt-attachments.js";
-import type { StructuredGenerationDaemonConfig } from "./agent/structured-generation-providers.js";
+import {
+  DEFAULT_CHAT_SEARCH_PROVIDERS,
+  resolveStructuredGenerationProviders,
+  type StructuredGenerationDaemonConfig,
+} from "./agent/structured-generation-providers.js";
 import {
   getAgentStreamEventTurnId,
   type AgentPersistenceHandle,
@@ -442,6 +453,14 @@ type ProviderSubagentManagerEvent = Extract<
 // TODO: Remove once all app store clients are on >=0.1.45 and understand arbitrary provider strings.
 // Clients before 0.1.45 validate providers with z.enum(["claude", "codex", "opencode"]) and reject
 // the entire session message if they encounter an unknown provider.
+/** Below the client's own timeout, so the reason for a slow model reaches the user. */
+const CHAT_MEANING_SEARCH_TIMEOUT_MS = 90_000;
+
+type AgentHistorySearchMatches = Extract<
+  SessionOutboundMessage,
+  { type: "agent.history.search.response" }
+>["payload"]["matches"];
+
 const LEGACY_PROVIDER_IDS = new Set(["claude", "codex", "opencode"]);
 const FULL_AGENT_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const MIN_VERSION_ALL_PROVIDERS = "0.1.45";
@@ -1122,6 +1141,7 @@ export class Session {
   private readonly agentConfigSession: AgentConfigSession;
   private readonly projectConfigSession: ProjectConfigSession;
   private readonly daemonSession: DaemonSession;
+  private readonly serverId: string | undefined;
   private readonly getSourceLocalEndpoint?: (source: object) => string | undefined;
   private readonly hubExecutionController: HubExecutionController | null;
   private readonly workspaceScripts: WorkspaceScriptsService;
@@ -1577,6 +1597,7 @@ export class Session {
       logger: this.sessionLogger,
     });
     this.getSourceLocalEndpoint = options.getSourceLocalEndpoint;
+    this.serverId = serverId;
     this.daemonSession = new DaemonSession({
       host: {
         emit: (msg) => this.emit(msg),
@@ -11050,16 +11071,51 @@ export class Session {
     msg: Extract<SessionInboundMessage, { type: "agent.history.search.request" }>,
     source?: object,
   ): Promise<void> {
-    let matches: Awaited<ReturnType<typeof searchAgentHistory>> = [];
+    let matches: AgentHistorySearchMatches = [];
     let error: string | null = null;
     try {
-      matches = await searchAgentHistory({
-        databasePath: join(this.paseoHome, DAEMON_DATABASE_FILE),
-        query: msg.query,
-        limit: msg.limit,
-        agentIds: msg.agentIds,
+      // Searching by meaning runs a model, which reading alone does not allow.
+      if (msg.byMeaning && !this.authorization.allowsPermission("workspace.write")) {
+        throw new Error("Searching chats by meaning needs permission to run agents on this host");
+      }
+      const listed = msg.agentIds ? new Set(msg.agentIds) : null;
+      const records = await this.agentStorage.listAll();
+      const chats = new Map(
+        searchableChats(records, this.serverId)
+          .filter((record) => !listed || listed.has(record.id))
+          .map((record) => [record.id, record] as const),
+      );
+      const found = msg.byMeaning
+        ? await this.searchChatsByMeaning(msg.query, [...chats.values()])
+        : await searchAgentHistory({
+            databasePath: join(this.paseoHome, DAEMON_DATABASE_FILE),
+            query: msg.query,
+            limit: msg.limit,
+            agentIds: [...chats.keys()],
+            chats: Object.fromEntries(
+              [...chats].map(([id, chat]) => [
+                id,
+                { title: chat.title ?? "", activityAt: chat.lastActivityAt ?? chat.updatedAt },
+              ]),
+            ),
+          });
+      matches = found.flatMap((match) => {
+        const chat = chats.get(match.agentId);
+        if (!chat) return [];
+        return [
+          {
+            ...match,
+            agent: {
+              title: chat.title ?? null,
+              provider: chat.provider,
+              workspaceId: chat.workspaceId ?? null,
+              archivedAt: chat.archivedAt ?? null,
+            },
+          },
+        ];
       });
     } catch (caught) {
+      this.sessionLogger.warn({ err: caught, byMeaning: msg.byMeaning }, "Chat search failed");
       error = caught instanceof Error ? caught.message : String(caught);
     }
     this.emitForSource(
@@ -11069,6 +11125,76 @@ export class Session {
       },
       source,
     );
+  }
+
+  private async searchChatsByMeaning(
+    query: string,
+    chats: readonly StoredAgentRecord[],
+  ): Promise<HistorySearchMatch[]> {
+    const excerpts = await readChatExcerpts({
+      databasePath: join(this.paseoHome, DAEMON_DATABASE_FILE),
+      agentIds: chats.map((chat) => chat.id),
+    });
+    // Chats quote emails and web pages, so the model runs in an empty directory without tools:
+    // text in the catalogue has nothing to act on.
+    const cwd = join(this.paseoHome, "chat-search");
+    await mkdir(cwd, { recursive: true });
+    const providers = await resolveStructuredGenerationProviders({
+      cwd,
+      providerSnapshotManager: this.providerSnapshotManager,
+      daemonConfig: {
+        metadataGeneration: {
+          providers: this.daemonConfigStore.get().metadataGeneration.chatSearchProviders,
+        },
+      },
+      defaults: DEFAULT_CHAT_SEARCH_PROVIDERS,
+    });
+    const entries = await this.providerSnapshotManager.listProviders({ cwd, wait: true });
+    const baseProviders = new Map(entries.map((entry) => [entry.provider, entry.extends]));
+    const activityById = new Map(
+      chats.map((chat) => [chat.id, chat.lastActivityAt ?? chat.updatedAt]),
+    );
+    const found = await searchChatsByMeaning({
+      query,
+      excerpts,
+      chats: chats.map((chat) => ({
+        agentId: chat.id,
+        title: chat.title ?? null,
+        cwd: chat.cwd,
+        activityAt: chat.lastActivityAt ?? chat.updatedAt,
+      })),
+      generate: ({ prompt, schema }) =>
+        generateStructuredAgentResponseWithFallback({
+          manager: this.agentManager,
+          cwd,
+          prompt,
+          schema,
+          schemaName: "ChatSearch",
+          maxRetries: 1,
+          timeoutMs: CHAT_MEANING_SEARCH_TIMEOUT_MS,
+          providers: providers.map((candidate) =>
+            Object.assign({}, candidate, {
+              providerOptions: toolFreeOptions(
+                baseProviders.get(candidate.provider) ?? candidate.provider,
+              ),
+            }),
+          ),
+          persistSession: false,
+          logger: this.sessionLogger,
+          agentConfigOverrides: {
+            title: "Chat search",
+            internal: true,
+            toolPolicy: { preapproved: [], unmatched: "deny" },
+          },
+        }),
+    });
+    return found.map(({ agentId, snippet }, rank) => ({
+      agentId,
+      snippet,
+      role: "user",
+      timestamp: activityById.get(agentId) ?? "",
+      rank,
+    }));
   }
 
   private async handleAgentTimelineSearchRequest(

@@ -178,6 +178,13 @@ export const ja: TranslationResources = {
       needsYou: "対応が必要",
       recentAgents: "最近のエージェント",
       chatHistory: "チャット履歴",
+      chatMeaning: {
+        title: "意味が近いチャット",
+        start: "AIで意味からチャットを検索",
+        searching: "意味からチャットを検索中…",
+        none: "意味が近いチャットはありません",
+        failed: "AI検索に失敗しました。再試行",
+      },
       archivedWorkspaces: "アーカイブ済みのワークスペース",
       moreArchivedAgents: "その他のアーカイブ済みエージェント",
       moreArchivedWorkspaces: "その他のアーカイブ済みワークスペース",
@@ -3107,6 +3114,12 @@ export const ja: TranslationResources = {
       daemon: "デーモン",
     },
     plugins: pluginSettings.ja,
+    chatSearch: {
+      title: "チャット検索",
+      description:
+        "コマンドセンターで意味からチャットを探すモデルを選びます。チャットのタイトルとメッセージの短い抜粋がモデルに送られます",
+      saveError: "チャット検索を更新できません",
+    },
     metadataGeneration: {
       title: "メタデータ生成",
       description:

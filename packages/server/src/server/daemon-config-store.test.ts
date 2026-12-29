@@ -1082,6 +1082,7 @@ describe("DaemonConfigStore", () => {
                 { provider: "gemini", model: "flash" },
                 { provider: "claude", model: "haiku" },
               ],
+              chatSearchProviders: [{ provider: "gemini", model: "flash" }],
             },
           },
         },
@@ -1104,6 +1105,7 @@ describe("DaemonConfigStore", () => {
             { provider: "gemini", model: "flash" },
             { provider: "claude", model: "haiku" },
           ],
+          chatSearchProviders: [{ provider: "gemini", model: "flash" }],
         },
         autoArchiveAfterMerge: false,
         enableTerminalAgentHooks: false,
@@ -1115,9 +1117,11 @@ describe("DaemonConfigStore", () => {
     const next = await store.patch({ removeProviders: ["gemini"] });
 
     expect(next.metadataGeneration.providers).toEqual([{ provider: "claude", model: "haiku" }]);
+    expect(next.metadataGeneration.chatSearchProviders).toEqual([]);
     const persisted = loadPersistedConfig(paseoHome);
     expect(persisted.agents?.metadataGeneration).toEqual({
       providers: [{ provider: "claude", model: "haiku" }],
+      chatSearchProviders: [],
     });
   });
 

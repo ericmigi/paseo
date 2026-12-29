@@ -308,6 +308,8 @@ const MutableStructuredGenerationProviderSchema = z
 const MutableMetadataGenerationConfigSchema = z
   .object({
     providers: z.array(MutableStructuredGenerationProviderSchema).default([]),
+    // COMPAT(chatHistoryMeaningSearch): added in v0.22.4, keep optional while older daemons omit it.
+    chatSearchProviders: z.array(MutableStructuredGenerationProviderSchema).optional(),
     // COMPAT(metadataGenerationInstructions): added in v0.18.0, keep optional while older daemons omit it.
     instructions: z.string().optional(),
   })
@@ -316,6 +318,8 @@ const MutableMetadataGenerationConfigSchema = z
 const MutableMetadataGenerationConfigPatchSchema = z
   .object({
     providers: z.array(MutableStructuredGenerationProviderSchema).optional(),
+    // COMPAT(chatHistoryMeaningSearch): added in v0.22.4, keep optional while older clients omit it.
+    chatSearchProviders: z.array(MutableStructuredGenerationProviderSchema).optional(),
     // COMPAT(metadataGenerationInstructions): added in v0.18.0, keep optional while older daemons omit it.
     instructions: z.string().optional(),
   })
@@ -2458,7 +2462,7 @@ export const AgentTimelineSearchRequestMessageSchema = z.object({
   cursor: z.number().int().nonnegative().optional(),
 });
 
-/** Finds chats whose messages contain `query`, across every agent on the host. */
+/** Finds the chats that contain every word of `query`, across every agent on the host. */
 export const AgentHistorySearchRequestMessageSchema = z.object({
   type: z.literal("agent.history.search.request"),
   requestId: z.string(),
@@ -2466,6 +2470,8 @@ export const AgentHistorySearchRequestMessageSchema = z.object({
   limit: z.number().int().positive().optional(),
   /** Only these chats. Without it every root chat is searched, archived ones included. */
   agentIds: z.array(z.string()).optional(),
+  /** Ask the host's chat search model for chats that fit by meaning instead of matching words. */
+  byMeaning: z.boolean().optional(),
 });
 
 export const AgentTimelineListPromptsRequestMessageSchema = z.object({
@@ -4927,6 +4933,8 @@ export const ServerInfoStatusPayloadSchema = z
         agentForkContext: z.boolean().optional(),
         // COMPAT(chatHistorySearch): added in v0.21.5, remove gate after 2027-06-16.
         chatHistorySearch: z.boolean().optional(),
+        // COMPAT(chatHistoryMeaningSearch): added in v0.22.4, remove gate after 2027-06-28.
+        chatHistoryMeaningSearch: z.boolean().optional(),
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
         agentForkContextCursor: z.boolean().optional(),
         // COMPAT(providerSubagents): added in v0.1.107, remove gate after 2027-01-12.
@@ -6103,7 +6111,7 @@ export const AgentHistorySearchResponseMessageSchema = z.object({
   type: z.literal("agent.history.search.response"),
   payload: z.object({
     requestId: z.string(),
-    /** One per chat, newest match first: the chat's latest message that contains the query. */
+    /** One per chat, best first. */
     matches: z.array(
       z.object({
         agentId: z.string(),
@@ -6111,6 +6119,17 @@ export const AgentHistorySearchResponseMessageSchema = z.object({
         /** Text around the match, trimmed to a line. */
         snippet: z.string(),
         timestamp: z.string(),
+        /** Orders matches of several hosts; lower is better. */
+        rank: z.number().optional(),
+        /** The chat, for clients that do not have it: archived ones are not in the directory. */
+        agent: z
+          .object({
+            title: z.string().nullable(),
+            provider: z.string(),
+            workspaceId: z.string().nullable(),
+            archivedAt: z.string().nullable(),
+          })
+          .optional(),
       }),
     ),
     error: z.string().nullable(),

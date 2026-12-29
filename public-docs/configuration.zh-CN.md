@@ -166,6 +166,12 @@ Paseo 支持 **自动**（默认）与 **手动** 两种模式，可在 **设置
 
 在 **设置 → 主机 → 工作区** 中选择模型会替换 `agents.metadataGeneration.providers` 的第一项，并保留其余自定义列表。切回 **自动** 会清空该列表。
 
+### 对话搜索模型 {#chat-search-model}
+
+当输入的词没有出现在对话中时，命令中心可以让模型按含义查找以往的对话。只有选中该行时才会运行。Paseo 会把对话列表（包括已归档的对话）发送给模型：每个对话的标题、项目文件夹、日期，以及开头和结尾几条提示词的简短摘录。
+
+在 **设置 → 主机 → 工作区** 的 **聊天搜索** 中选择模型，或在 `agents.metadataGeneration.chatSearchProviders` 中配置，条目格式与 `providers` 相同。在 **自动** 模式下，Paseo 先尝试 `haiku` 模型，再尝试 `gemini-4-hydrogen`（低推理），然后尝试上文默认列表的第 2 至 4 项。
+
 ### 主机级指令 {#host-wide-instructions}
 
 在 **设置 → 主机 → 工作区** 的 **元数据生成 → 指令** 中，或在 `config.json` 中设置主机级风格指令（运行 `paseo reload` 后实时生效）：

@@ -191,6 +191,7 @@ const TITLES = {
   needsYou: "Needs you",
   recentAgents: "Recent agents",
   chatHistory: "Chat history",
+  chatMeaning: "Matches by meaning",
 };
 
 function showAllRow(id: string): CommandCenterShowAllResult {
@@ -349,6 +350,8 @@ export function openSearch(...sources: SearchSource<TestScope, TestValue>[]): Op
             files: [],
             agents: [],
             chatMatches: [],
+            chatMeaningMatches: [],
+            chatMeaningAction: null,
             titles: TITLES,
           }),
           metrics,

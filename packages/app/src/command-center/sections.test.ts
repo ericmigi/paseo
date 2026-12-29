@@ -108,6 +108,7 @@ const TITLES = {
   needsYou: "Needs you",
   recentAgents: "Recent agents",
   chatHistory: "Chat history",
+  chatMeaning: "Matches by meaning",
 };
 
 function liveAgent(
@@ -180,6 +181,8 @@ function listed(
     /** Workspace IDs this device visited on `server`, most recent first. */
     visitedIds?: readonly string[];
     chatMatches?: readonly CommandCenterAgentResult[];
+    chatMeaningMatches?: readonly CommandCenterAgentResult[];
+    chatMeaningAction?: CommandCenterShowAllResult;
   } = {},
 ) {
   const sections = buildCommandCenterSections({
@@ -201,6 +204,8 @@ function listed(
     files: [file],
     agents,
     chatMatches: options.chatMatches ?? [],
+    chatMeaningMatches: options.chatMeaningMatches ?? [],
+    chatMeaningAction: options.chatMeaningAction ?? null,
     titles: TITLES,
   });
   return projectCommandCenterRows(sections, metrics).rows.map((row) =>
@@ -218,6 +223,29 @@ describe("command center tabs", () => {
     ]);
     const all = listed("all", "refund", { chatMatches: [match] });
     expect(all.indexOf("# Chat history")).toBeGreaterThan(all.indexOf("# Workspaces"));
+  });
+
+  it("leads with chats a model found, and ends the chat matches with the row that asks it", () => {
+    const row = (prefix: string) => ({
+      ...liveAgent("deep", { minutesAgo: 1 }),
+      id: `${prefix}:server:deep`,
+    });
+    const askModel = { ...SHOW_ALL.archived, id: "ask-model" };
+    // With no word matches the row is still there to pick.
+    expect(listed("all", "zzz", { archived: [], chatMeaningAction: askModel })).toEqual([
+      "# Chat history",
+      "ask-model",
+    ]);
+    expect(
+      listed("recent", "refund", {
+        chatMatches: [row("chat-history")],
+        chatMeaningAction: askModel,
+      }).slice(-2),
+    ).toEqual(["chat-history:server:deep", "ask-model"]);
+    expect(
+      listed("all", "refund", { chatMeaningMatches: [row("chat-meaning")] }).slice(0, 2),
+    ).toEqual(["# Matches by meaning", "chat-meaning:server:deep"]);
+    expect(listed("all", "", { chatMeaningAction: askModel })).not.toContain("ask-model");
   });
 
   it("Recent lists agents waiting on the user first, each list newest first", () => {
@@ -528,6 +556,8 @@ describe("command center archived previews", () => {
         files: [],
         agents: [],
         chatMatches: [],
+        chatMeaningMatches: [],
+        chatMeaningAction: null,
         titles: TITLES,
       }),
       metrics,
@@ -693,6 +723,8 @@ describe("command center archived tab", () => {
         files: [],
         agents: [],
         chatMatches: [],
+        chatMeaningMatches: [],
+        chatMeaningAction: null,
         titles: TITLES,
       }),
       metrics,

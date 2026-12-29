@@ -175,6 +175,13 @@ export const en = {
       needsYou: "Needs you",
       recentAgents: "Recent agents",
       chatHistory: "Chat history",
+      chatMeaning: {
+        title: "Matches by meaning",
+        start: "Search chats by meaning with AI",
+        searching: "Searching chats by meaning…",
+        none: "No chats match by meaning",
+        failed: "AI search failed. Try again",
+      },
       archivedWorkspaces: "Archived workspaces",
       moreArchivedAgents: "More archived agents",
       moreArchivedWorkspaces: "More archived workspaces",
@@ -3230,6 +3237,12 @@ export const en = {
         retry: "Retry",
         empty: "No plugins configured",
       },
+    },
+    chatSearch: {
+      title: "Chat search",
+      description:
+        "Choose the model that finds chats by meaning in the command center. It receives chat titles and short excerpts of your messages",
+      saveError: "Unable to update chat search",
     },
     metadataGeneration: {
       title: "Metadata generation",

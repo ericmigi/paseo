@@ -177,6 +177,13 @@ export const ar: TranslationResources = {
       needsYou: "بانتظارك",
       recentAgents: "الوكلاء الأخيرون",
       chatHistory: "سجل المحادثات",
+      chatMeaning: {
+        title: "مطابقات حسب المعنى",
+        start: "البحث في المحادثات حسب المعنى بالذكاء الاصطناعي",
+        searching: "جارٍ البحث في المحادثات حسب المعنى…",
+        none: "لا توجد محادثات مطابقة حسب المعنى",
+        failed: "فشل البحث بالذكاء الاصطناعي. أعد المحاولة",
+      },
       archivedWorkspaces: "مساحات العمل المؤرشفة",
       moreArchivedAgents: "المزيد من الوكلاء المؤرشفين",
       moreArchivedWorkspaces: "المزيد من مساحات العمل المؤرشفة",
@@ -3142,6 +3149,12 @@ export const ar: TranslationResources = {
       daemon: "الخدمة",
     },
     plugins: pluginSettings.ar,
+    chatSearch: {
+      title: "البحث في المحادثات",
+      description:
+        "اختر النموذج الذي يعثر على المحادثات حسب المعنى في مركز الأوامر. يتلقى عناوين المحادثات ومقتطفات قصيرة من رسائلك",
+      saveError: "تعذر تحديث البحث في المحادثات",
+    },
     metadataGeneration: {
       title: "إنشاء البيانات الوصفية",
       description:

@@ -4836,17 +4836,22 @@ export class DaemonClientCore {
     return payload;
   }
 
-  /** Chats whose messages contain `query`, across the host. Gate on `chatHistorySearch`. */
+  /**
+   * Chats that contain every word of `query`, across the host. Gate on `chatHistorySearch`, and
+   * `byMeaning` on `chatHistoryMeaningSearch`: a model answers it, which takes seconds.
+   */
   async searchAgentHistory(input: {
     query: string;
     limit?: number;
     agentIds?: string[];
+    byMeaning?: boolean;
   }): Promise<AgentHistorySearchPayload> {
     const requestId = this.createRequestId();
     const payload = await this.sendCorrelatedSessionRequest({
       requestId,
       message: { type: "agent.history.search.request", requestId, ...input },
       responseType: "agent.history.search.response",
+      ...(input.byMeaning ? { timeout: 100_000 } : {}),
     });
     if (payload.error) throw new Error(payload.error);
     return payload;

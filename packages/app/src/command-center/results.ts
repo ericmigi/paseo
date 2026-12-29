@@ -123,6 +123,8 @@ export interface CommandCenterArchivedAgentResult {
   agentId: string;
   provider: string;
   title: string;
+  /** The text a chat search matched. */
+  subtitle?: string;
   activityAt: Date;
   run(): void;
 }

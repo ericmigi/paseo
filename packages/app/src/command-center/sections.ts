@@ -1,5 +1,6 @@
 import { ARCHIVED_AGENTS_PREVIEW_LIMIT } from "@/archived-agents/limits";
 import type { PlacedRow } from "@/search";
+import type { ChatHistoryRow } from "./chat-history-rows";
 import type { CommandCenterContribution, CommandCenterSublist } from "./contributions";
 import {
   buildContributionSections,
@@ -40,6 +41,7 @@ export interface CommandCenterSectionTitles {
   needsYou: string;
   recentAgents: string;
   chatHistory: string;
+  chatMeaning: string;
 }
 
 export interface CommandCenterSectionsInput {
@@ -82,8 +84,12 @@ export interface CommandCenterSectionsInput {
   files: readonly CommandCenterFileResult[];
   /** Live agents on every host, in any order. Recent lists them. */
   agents: readonly CommandCenterAgentResult[];
-  /** Chats whose messages contain the query, matched by the hosts; newest match first. */
-  chatMatches: readonly CommandCenterAgentResult[];
+  /** Chats that contain the query's words, matched by the hosts; best match first. */
+  chatMatches: readonly ChatHistoryRow[];
+  /** Chats a model picked for what the query means; best match first. */
+  chatMeaningMatches: readonly ChatHistoryRow[];
+  /** Asks the model, or says how that went. Null when no host can, or once chats are found. */
+  chatMeaningAction: CommandCenterShowAllResult | null;
   titles: CommandCenterSectionTitles;
 }
 
@@ -254,18 +260,29 @@ function recentAgentSections(input: CommandCenterSectionsInput): CommandCenterRe
   ].filter((section) => section.results.length > 0);
 }
 
-/** Matched by the hosts, so unscored: pinned after the workspaces. Only while typing. */
-function chatHistorySection(input: CommandCenterSectionsInput): CommandCenterResultSection[] {
-  if (!input.query.trim() || input.chatMatches.length === 0) return [];
+/**
+ * Matched by the hosts, so unscored: word matches come after the workspaces. What a model found
+ * leads the list, since the user asked for it. Only while typing.
+ */
+function chatHistorySections(input: CommandCenterSectionsInput): CommandCenterResultSection[] {
+  if (!input.query.trim()) return [];
+  const action = input.chatMeaningAction;
   return [
+    {
+      id: "chat-meaning",
+      band: LEADING_SECTION_BAND,
+      rank: -1,
+      title: input.titles.chatMeaning,
+      results: input.chatMeaningMatches,
+    },
     {
       id: "chat-history",
       band: PINNED_SECTION_BAND,
       rank: 3,
       title: input.titles.chatHistory,
-      results: [...input.chatMatches],
+      results: action ? [...input.chatMatches, action] : input.chatMatches,
     },
-  ];
+  ].filter((section) => section.results.length > 0);
 }
 
 function present(section: CommandCenterResultSection | null): CommandCenterResultSection[] {
@@ -296,7 +313,7 @@ export function buildCommandCenterSections(
         return [
           ...actions,
           workspacesSection(input),
-          ...chatHistorySection(input),
+          ...chatHistorySections(input),
           ...archivedSections(input),
         ];
       }
@@ -311,7 +328,7 @@ export function buildCommandCenterSections(
       return [recentWorkspacesSection(input), ...present(archivedPreview), ...actions];
     }
     case "recent":
-      return [...recentAgentSections(input), ...chatHistorySection(input)];
+      return [...recentAgentSections(input), ...chatHistorySections(input)];
     case "workspaces": {
       if (input.query.trim()) return [workspacesSection(input), ...archivedSections(input)];
       const archivedPreview = archivedPreviewSection({

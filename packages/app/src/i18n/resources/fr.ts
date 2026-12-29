@@ -178,6 +178,13 @@ export const fr: TranslationResources = {
       needsYou: "Attendent votre action",
       recentAgents: "Agents récents",
       chatHistory: "Historique des discussions",
+      chatMeaning: {
+        title: "Correspondances par sens",
+        start: "Rechercher des discussions par sens avec l'IA",
+        searching: "Recherche de discussions par sens…",
+        none: "Aucune discussion ne correspond par le sens",
+        failed: "La recherche IA a échoué. Réessayer",
+      },
       archivedWorkspaces: "Espaces de travail archivés",
       moreArchivedAgents: "Plus d’agents archivés",
       moreArchivedWorkspaces: "Plus d’espaces de travail archivés",
@@ -3205,6 +3212,12 @@ export const fr: TranslationResources = {
       daemon: "Daemon",
     },
     plugins: pluginSettings.fr,
+    chatSearch: {
+      title: "Recherche de discussions",
+      description:
+        "Choisissez le modèle qui trouve les discussions par sens dans le centre de commandes. Il reçoit les titres des discussions et de courts extraits de vos messages",
+      saveError: "Impossible de mettre à jour la recherche de discussions",
+    },
     metadataGeneration: {
       title: "Génération de métadonnées",
       description:

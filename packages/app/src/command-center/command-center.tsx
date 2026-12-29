@@ -43,6 +43,7 @@ import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import Archive from "lucide-react-native/icons/archive";
 import ArchiveRestore from "lucide-react-native/icons/archive-restore";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
+import Sparkles from "lucide-react-native/icons/sparkles";
 import X from "lucide-react-native/icons/x";
 import Check from "lucide-react-native/icons/check";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -127,7 +128,11 @@ import {
 import { COMMAND_CENTER_SCOPE, useCommandCenterContributions } from "./provider";
 import { createWorkspaceRanker, type WorkspaceVisitOrder } from "./workspace-search";
 import { workspaceMruStore } from "@/workspace-switcher/mru";
-import { useChatHistoryMatches } from "./chat-history-search";
+import {
+  useChatHistoryMatches,
+  useChatMeaningSearch,
+  type ChatMeaningSearch,
+} from "./chat-history-search";
 import {
   joinSubtitleParts,
   moveForArrowKey,
@@ -888,6 +893,32 @@ function useArchivedPreviewRows(
   );
 }
 
+const CHAT_MEANING_ICON = getCommandCenterIcon(Sparkles);
+const CHAT_MEANING_LABELS = {
+  idle: "shell.commandCenter.chatMeaning.start",
+  searching: "shell.commandCenter.chatMeaning.searching",
+  done: "shell.commandCenter.chatMeaning.none",
+  failed: "shell.commandCenter.chatMeaning.failed",
+} as const;
+
+/** The row that asks a model for matching chats. It stays, saying how that went, until some land. */
+function useChatMeaningAction(search: ChatMeaningSearch): CommandCenterShowAllResult | null {
+  const { t } = useTranslation();
+  const { available, start, status } = search;
+  const found = search.rows.length > 0;
+  return useMemo(() => {
+    if (!available || found) return null;
+    return {
+      kind: "show-all",
+      id: "chat-meaning-search",
+      title: t(CHAT_MEANING_LABELS[status]),
+      icon: CHAT_MEANING_ICON,
+      testId: "command-center-chat-meaning-search",
+      run: start,
+    };
+  }, [available, found, start, status, t]);
+}
+
 const SHOW_ALL_ARCHIVED_ICON = getCommandCenterIcon(Archive);
 const SHOW_ALL_ARCHIVED_AGENTS_ICON = getCommandCenterIcon(ChevronDown);
 
@@ -1006,12 +1037,16 @@ function useCommandCenterState(
       })),
     [fileSearchEntries, openFile],
   );
-  const chatMatches = useChatHistoryMatches({
+  const chatSearch = {
     open: open && listsWorkspaces,
     tab,
     query: deferredQuery,
     agents: workspaceRows.agents,
-  });
+    fallbackTitle: t("agentList.fallbackTitle"),
+  };
+  const chatMatches = useChatHistoryMatches(chatSearch);
+  const chatMeaning = useChatMeaningSearch(chatSearch);
+  const chatMeaningAction = useChatMeaningAction(chatMeaning);
   const archivedPreview = useArchivedPreviewRows(archive.preview, workspaceRows.archivedResult);
   const showAll = useShowAllRows();
   const archivedRows = useArchivedRows({
@@ -1040,6 +1075,8 @@ function useCommandCenterState(
             files,
             agents: workspaceRows.agents,
             chatMatches,
+            chatMeaningMatches: chatMeaning.rows,
+            chatMeaningAction,
             titles: {
               recentWorkspaces: t("shell.commandCenter.recentWorkspaces"),
               workspaces: t("shell.commandCenter.workspaces"),
@@ -1053,6 +1090,7 @@ function useCommandCenterState(
               needsYou: t("shell.commandCenter.needsYou"),
               recentAgents: t("shell.commandCenter.recentAgents"),
               chatHistory: t("shell.commandCenter.chatHistory"),
+              chatMeaning: t("shell.commandCenter.chatMeaning.title"),
             },
           })
         : [],
@@ -1062,6 +1100,8 @@ function useCommandCenterState(
       archivedPreview,
       archivedRows,
       chatMatches,
+      chatMeaning.rows,
+      chatMeaningAction,
       currentWorkspaceId,
       deferredQuery,
       files,
@@ -1722,7 +1762,7 @@ function ArchivedAgentMain({
           ) : null}
           <View style={styles.agentSubtitle}>
             <SubtitleWithTimestamp
-              subtitle={result.kind === "agent" ? result.subtitle : ""}
+              subtitle={result.subtitle ?? ""}
               activityAt={result.activityAt}
               typoTolerant={result.kind === "archived-agent"}
               testID="command-center-agent-subtitle"

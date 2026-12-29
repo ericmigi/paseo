@@ -152,17 +152,21 @@ function omitProvidersFromConfig<T extends { providers?: Record<string, unknown>
 }
 
 function omitMetadataGenerationProvidersFromConfig<
-  T extends { metadataGeneration?: { providers?: Array<{ provider?: unknown }> } },
->(config: T, providers: readonly string[]): T {
-  if (providers.length === 0 || !config.metadataGeneration?.providers) {
+  T extends {
+    metadataGeneration?: {
+      providers?: Array<{ provider?: unknown }>;
+      chatSearchProviders?: Array<{ provider?: unknown }>;
+    };
+  },
+>(config: T, removed: readonly string[]): T {
+  if (removed.length === 0 || !config.metadataGeneration) {
     return config;
   }
 
-  const removedProviderIds = new Set(providers);
-  const nextProviders = config.metadataGeneration.providers.filter((entry) => {
-    return typeof entry.provider !== "string" || !removedProviderIds.has(entry.provider);
-  });
-  if (nextProviders.length === config.metadataGeneration.providers.length) {
+  const { providers, chatSearchProviders } = config.metadataGeneration;
+  const keep = (entry: { provider?: unknown }) =>
+    typeof entry.provider !== "string" || !removed.includes(entry.provider);
+  if ((providers ?? []).every(keep) && (chatSearchProviders ?? []).every(keep)) {
     return config;
   }
 
@@ -170,7 +174,8 @@ function omitMetadataGenerationProvidersFromConfig<
     ...config,
     metadataGeneration: {
       ...config.metadataGeneration,
-      providers: nextProviders,
+      ...(providers ? { providers: providers.filter(keep) } : {}),
+      ...(chatSearchProviders ? { chatSearchProviders: chatSearchProviders.filter(keep) } : {}),
     },
   } as T;
 }
@@ -427,6 +432,9 @@ function pickMetadataGenerationPatch(
   const picked: NonNullable<SupportedMutableConfigPatch["metadataGeneration"]> = {
     ...(metadataGeneration?.providers !== undefined
       ? { providers: metadataGeneration.providers }
+      : {}),
+    ...(metadataGeneration?.chatSearchProviders !== undefined
+      ? { chatSearchProviders: metadataGeneration.chatSearchProviders }
       : {}),
     ...(metadataGeneration?.instructions !== undefined
       ? { instructions: metadataGeneration.instructions }
@@ -1272,6 +1280,12 @@ function mergeMetadataGenerationPatch(
   } else if (removeProviders.length > 0 && persisted?.providers) {
     const removed = new Set(removeProviders);
     next.providers = persisted.providers.filter((entry) => !removed.has(entry.provider));
+  }
+  const chatSearchProviders = patch?.chatSearchProviders ?? persisted?.chatSearchProviders;
+  if (chatSearchProviders) {
+    next.chatSearchProviders = patch?.chatSearchProviders
+      ? chatSearchProviders
+      : chatSearchProviders.filter((entry) => !removeProviders.includes(entry.provider));
   }
 
   if (patch?.instructions !== undefined) {

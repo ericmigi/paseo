@@ -164,13 +164,23 @@ function MetadataInstructionsRow({
   );
 }
 
+interface ConfiguredProvider {
+  provider: string;
+  model?: string;
+  thinkingOptionId?: string;
+}
+const NO_PROVIDERS: ConfiguredProvider[] = [];
+
 function MetadataModelSelectionRows({
   serverId,
   configuredProviders,
+  configKey,
   patchConfig,
 }: {
   serverId: string;
-  configuredProviders: Array<{ provider: string; model?: string; thinkingOptionId?: string }>;
+  configuredProviders: ConfiguredProvider[];
+  /** The task whose models these rows choose. */
+  configKey: "providers" | "chatSearchProviders";
   patchConfig: (patch: MutableDaemonConfigPatch) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
@@ -204,18 +214,22 @@ function MetadataModelSelectionRows({
     async (providersPatch: { provider: string; model?: string }[]) => {
       setIsSaving(true);
       try {
-        await patchConfig({ metadataGeneration: { providers: providersPatch } });
+        await patchConfig({ metadataGeneration: { [configKey]: providersPatch } });
       } catch (error) {
         setDraftMode(null);
         Alert.alert(
-          t("settings.metadataGeneration.saveError"),
+          t(
+            configKey === "chatSearchProviders"
+              ? "settings.chatSearch.saveError"
+              : "settings.metadataGeneration.saveError",
+          ),
           error instanceof Error ? error.message : String(error),
         );
       } finally {
         setIsSaving(false);
       }
     },
-    [patchConfig, t],
+    [configKey, patchConfig, t],
   );
 
   const handleModeChange = useCallback(
@@ -261,7 +275,7 @@ function MetadataModelSelectionRows({
           options={modeOptions}
           value={mode}
           onValueChange={handleModeChange}
-          testID="metadata-generation-mode"
+          testID={configKey === "providers" ? "metadata-generation-mode" : "chat-search-mode"}
         />
       </SettingsRow>
       {mode === "preferred" ? (
@@ -295,6 +309,8 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
   const { config, isLoading: isConfigLoading, patchConfig } = useDaemonConfig(serverId);
   // COMPAT(metadataGenerationInstructions): added in v0.18.0, remove gate after 2027-06-01.
   const supportsInstructions = useHostFeature(serverId, "metadataGenerationInstructions");
+  // COMPAT(chatHistoryMeaningSearch): added in v0.22.4, remove gate after 2027-06-28.
+  const supportsChatSearch = useHostFeature(serverId, "chatHistoryMeaningSearch");
   const docsLink = useMemo(
     () => ({ href: METADATA_GENERATION_DOCS_URL, label: t("settings.metadataGeneration.docs") }),
     [t],
@@ -309,27 +325,46 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
   }
 
   return (
-    <SettingsSection
-      title={t("settings.metadataGeneration.title")}
-      info={t("settings.metadataGeneration.description")}
-      link={docsLink}
-      testID="metadata-generation-settings"
-    >
-      <SettingsCard>
-        <MetadataModelSelectionRows
-          serverId={serverId}
-          configuredProviders={config.metadataGeneration.providers}
-          patchConfig={patchConfig}
-        />
-        {supportsInstructions ? (
-          <MetadataInstructionsRow
-            key={serverId}
-            savedInstructions={config.metadataGeneration.instructions ?? ""}
+    <>
+      <SettingsSection
+        title={t("settings.metadataGeneration.title")}
+        info={t("settings.metadataGeneration.description")}
+        link={docsLink}
+        testID="metadata-generation-settings"
+      >
+        <SettingsCard>
+          <MetadataModelSelectionRows
+            serverId={serverId}
+            configuredProviders={config.metadataGeneration.providers}
+            configKey="providers"
             patchConfig={patchConfig}
           />
-        ) : null}
-      </SettingsCard>
-    </SettingsSection>
+          {supportsInstructions ? (
+            <MetadataInstructionsRow
+              key={serverId}
+              savedInstructions={config.metadataGeneration.instructions ?? ""}
+              patchConfig={patchConfig}
+            />
+          ) : null}
+        </SettingsCard>
+      </SettingsSection>
+      {supportsChatSearch ? (
+        <SettingsSection
+          title={t("settings.chatSearch.title")}
+          info={t("settings.chatSearch.description")}
+          testID="chat-search-settings"
+        >
+          <SettingsCard>
+            <MetadataModelSelectionRows
+              serverId={serverId}
+              configuredProviders={config.metadataGeneration.chatSearchProviders ?? NO_PROVIDERS}
+              configKey="chatSearchProviders"
+              patchConfig={patchConfig}
+            />
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
+    </>
   );
 }
 

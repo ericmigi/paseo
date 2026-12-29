@@ -177,6 +177,13 @@ export const ko: TranslationResources = {
       needsYou: "확인 필요",
       recentAgents: "최근 에이전트",
       chatHistory: "채팅 기록",
+      chatMeaning: {
+        title: "의미가 일치하는 채팅",
+        start: "AI로 의미 기반 채팅 검색",
+        searching: "의미로 채팅 검색 중…",
+        none: "의미가 일치하는 채팅 없음",
+        failed: "AI 검색에 실패했습니다. 다시 시도",
+      },
       archivedWorkspaces: "보관된 워크스페이스",
       moreArchivedAgents: "보관된 에이전트 더 보기",
       moreArchivedWorkspaces: "보관된 워크스페이스 더 보기",
@@ -3150,6 +3157,12 @@ export const ko: TranslationResources = {
         errorTitle: "플러그인 로그를 불러올 수 없습니다",
         empty: "아직 플러그인 출력이 없습니다",
       },
+    },
+    chatSearch: {
+      title: "채팅 검색",
+      description:
+        "명령 센터에서 의미로 채팅을 찾을 모델을 선택하세요. 모델은 채팅 제목과 메시지의 짧은 발췌문을 받습니다",
+      saveError: "채팅 검색을 업데이트할 수 없습니다",
     },
     metadataGeneration: {
       title: "메타데이터 생성",

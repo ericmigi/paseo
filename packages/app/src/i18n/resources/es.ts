@@ -178,6 +178,13 @@ export const es: TranslationResources = {
       needsYou: "Te necesitan",
       recentAgents: "Agentes recientes",
       chatHistory: "Historial de chats",
+      chatMeaning: {
+        title: "Coincidencias por significado",
+        start: "Buscar chats por significado con IA",
+        searching: "Buscando chats por significado…",
+        none: "Ningún chat coincide por significado",
+        failed: "La búsqueda con IA falló. Reintentar",
+      },
       archivedWorkspaces: "Espacios de trabajo archivados",
       moreArchivedAgents: "Más agentes archivados",
       moreArchivedWorkspaces: "Más espacios de trabajo archivados",
@@ -3140,6 +3147,12 @@ export const es: TranslationResources = {
       daemon: "Daemon",
     },
     plugins: pluginSettings.es,
+    chatSearch: {
+      title: "Búsqueda de chats",
+      description:
+        "Elige el modelo que encuentra chats por significado en el centro de comandos. Recibe los títulos de los chats y extractos breves de tus mensajes",
+      saveError: "No se pudo actualizar la búsqueda de chats",
+    },
     metadataGeneration: {
       title: "Generación de metadatos",
       description:

@@ -168,6 +168,12 @@ Each entry accepts:
 
 Selecting a model in **Settings → Host → Workspaces** replaces the first entry in `agents.metadataGeneration.providers` and preserves the rest of the list. Switching back to **Automatic** clears the list.
 
+### Chat search model
+
+The command center can ask a model to find past chats by meaning when the words you typed do not appear in them. It runs only when you select that row. Paseo sends the model a list of your chats, archived ones included: each chat's title, project folder, date, and short excerpts of its first and last prompts.
+
+Choose the model in **Settings → Host → Workspaces** under **Chat search**, or in `agents.metadataGeneration.chatSearchProviders`, which takes the same entries as `providers`. In **Automatic** mode Paseo tries a `haiku` model first, then `gemini-4-hydrogen` (low reasoning), then defaults 2 to 4 above.
+
 ### Host-wide instructions
 
 Set host-wide style guidance in **Settings → Host → Workspaces** under **Metadata generation → Instructions**, or in `config.json` (applies live on `paseo reload`):

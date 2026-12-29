@@ -13,6 +13,12 @@ export interface StructuredGenerationDaemonConfig {
       model?: string;
       thinkingOptionId?: string;
     }>;
+    /** Used only to search chats by meaning. */
+    chatSearchProviders?: Array<{
+      provider: string;
+      model?: string;
+      thinkingOptionId?: string;
+    }>;
     instructions?: string;
   };
 }
@@ -30,10 +36,22 @@ export const DEFAULT_STRUCTURED_GENERATION_PROVIDERS: readonly StructuredGenerat
     { modelSubstring: "nemotron-3-super" },
   ] as const;
 
+/**
+ * Chat search sends one long prompt and waits on screen for the answer. Timed on 234 chats:
+ * Haiku 5s, Gemini Hydrogen 13s, with the same chats found.
+ */
+export const DEFAULT_CHAT_SEARCH_PROVIDERS: readonly StructuredGenerationProviderIdentifier[] = [
+  { modelSubstring: "haiku" },
+  { modelSubstring: "gemini-4-hydrogen", thinkingOptionId: "low" },
+  ...DEFAULT_STRUCTURED_GENERATION_PROVIDERS.slice(1),
+];
+
 export interface ResolveStructuredGenerationProvidersOptions {
   cwd: string;
   providerSnapshotManager: Pick<ProviderSnapshotManager, "listProviders">;
   daemonConfig?: StructuredGenerationDaemonConfig | null;
+  /** What Automatic tries, in order. */
+  defaults?: readonly StructuredGenerationProviderIdentifier[];
   currentSelection?: {
     provider?: AgentProvider | null;
     model?: string | null;
@@ -72,7 +90,7 @@ export async function resolveStructuredGenerationProviders(
     return dedupeProviders(providers);
   }
 
-  for (const identifier of DEFAULT_STRUCTURED_GENERATION_PROVIDERS) {
+  for (const identifier of options.defaults ?? DEFAULT_STRUCTURED_GENERATION_PROVIDERS) {
     const resolved = resolveByModelSubstring(modelEntries, identifier);
     if (resolved) {
       providers.push(resolved);

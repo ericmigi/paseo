@@ -177,6 +177,13 @@ export const zhCN: TranslationResources = {
       needsYou: "需要你处理",
       recentAgents: "最近的智能体",
       chatHistory: "聊天记录",
+      chatMeaning: {
+        title: "语义匹配",
+        start: "用 AI 按语义搜索聊天",
+        searching: "正在按语义搜索聊天…",
+        none: "没有语义匹配的聊天",
+        failed: "AI 搜索失败，请重试",
+      },
       archivedWorkspaces: "已归档的工作区",
       moreArchivedAgents: "更多已归档的智能体",
       moreArchivedWorkspaces: "更多已归档的工作区",
@@ -3090,6 +3097,11 @@ export const zhCN: TranslationResources = {
       daemon: "守护进程",
     },
     plugins: pluginSettings["zh-CN"],
+    chatSearch: {
+      title: "聊天搜索",
+      description: "选择在命令中心按语义查找聊天的模型。该模型会收到聊天标题和您消息的简短摘录",
+      saveError: "无法更新聊天搜索",
+    },
     metadataGeneration: {
       title: "元数据生成",
       description: "选择 Paseo 用于工作区标题、分支名称、提交消息和拉取请求草稿的模型和指令",

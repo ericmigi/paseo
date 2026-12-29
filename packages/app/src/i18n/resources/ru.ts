@@ -178,6 +178,13 @@ export const ru: TranslationResources = {
       needsYou: "Ждут вас",
       recentAgents: "Недавние агенты",
       chatHistory: "История чатов",
+      chatMeaning: {
+        title: "Совпадения по смыслу",
+        start: "Искать чаты по смыслу с помощью ИИ",
+        searching: "Поиск чатов по смыслу…",
+        none: "Нет чатов, подходящих по смыслу",
+        failed: "Поиск с ИИ не удался. Повторить",
+      },
       archivedWorkspaces: "Архивные рабочие пространства",
       moreArchivedAgents: "Другие архивные агенты",
       moreArchivedWorkspaces: "Другие архивные рабочие пространства",
@@ -3177,6 +3184,12 @@ export const ru: TranslationResources = {
       daemon: "Демон",
     },
     plugins: pluginSettings.ru,
+    chatSearch: {
+      title: "Поиск по чатам",
+      description:
+        "Выберите модель, которая находит чаты по смыслу в командном центре. Она получает названия чатов и короткие отрывки ваших сообщений",
+      saveError: "Не удалось обновить поиск по чатам",
+    },
     metadataGeneration: {
       title: "Генерация метаданных",
       description:

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import Ajv, { type ErrorObject, type Options as AjvOptions } from "ajv";
+import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import type { AgentProvider, AgentSessionConfig } from "./agent-sdk-types.js";
 import type { AgentManager } from "./agent-manager.js";
 
@@ -28,6 +29,7 @@ export interface StructuredGenerationProvider {
   provider: AgentProvider;
   model?: string;
   thinkingOptionId?: string;
+  providerOptions?: ProviderOptions;
 }
 
 export interface StructuredGenerationAttempt {
@@ -524,6 +526,7 @@ export async function generateStructuredAgentResponseWithFallback<T>(
           provider: candidate.provider,
           cwd,
           ...(candidate.model ? { model: candidate.model } : {}),
+          ...(candidate.providerOptions ? { providerOptions: candidate.providerOptions } : {}),
           ...(candidate.thinkingOptionId ? { thinkingOptionId: candidate.thinkingOptionId } : {}),
         },
       });

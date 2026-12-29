@@ -178,6 +178,13 @@ export const ptBR: TranslationResources = {
       needsYou: "Precisam de você",
       recentAgents: "Agentes recentes",
       chatHistory: "Histórico de conversas",
+      chatMeaning: {
+        title: "Correspondências por significado",
+        start: "Buscar conversas por significado com IA",
+        searching: "Buscando conversas por significado…",
+        none: "Nenhuma conversa corresponde por significado",
+        failed: "A busca com IA falhou. Tentar novamente",
+      },
       archivedWorkspaces: "Espaços de trabalho arquivados",
       moreArchivedAgents: "Mais agentes arquivados",
       moreArchivedWorkspaces: "Mais espaços de trabalho arquivados",
@@ -3122,6 +3129,12 @@ export const ptBR: TranslationResources = {
       daemon: "Daemon",
     },
     plugins: pluginSettings["pt-BR"],
+    chatSearch: {
+      title: "Busca de conversas",
+      description:
+        "Escolha o modelo que encontra conversas por significado na central de comandos. Ele recebe os títulos das conversas e trechos curtos das suas mensagens",
+      saveError: "Não foi possível atualizar a busca de chats",
+    },
     metadataGeneration: {
       title: "Geração de metadados",
       description:
