@@ -225,10 +225,10 @@ describe("command center tabs", () => {
     expect(all.indexOf("# Chat history")).toBeGreaterThan(all.indexOf("# Workspaces"));
   });
 
-  it("leads with chats a model found, and ends the chat matches with the row that asks it", () => {
-    const row = (prefix: string) => ({
-      ...liveAgent("deep", { minutesAgo: 1 }),
-      id: `${prefix}:server:deep`,
+  it("leads with chats a model found, and offers to ask it below the best word matches", () => {
+    const row = (prefix: string, agent = "deep") => ({
+      ...liveAgent(agent, { minutesAgo: 1 }),
+      id: `${prefix}:server:${agent}`,
     });
     const askModel = { ...SHOW_ALL.archived, id: "ask-model" };
     // With no word matches the row is still there to pick.
@@ -238,10 +238,10 @@ describe("command center tabs", () => {
     ]);
     expect(
       listed("recent", "refund", {
-        chatMatches: [row("chat-history")],
+        chatMatches: ["a", "b", "c", "d"].map((agent) => row("chat-history", agent)),
         chatMeaningAction: askModel,
-      }).slice(-2),
-    ).toEqual(["chat-history:server:deep", "ask-model"]);
+      }).slice(-3),
+    ).toEqual(["chat-history:server:c", "ask-model", "chat-history:server:d"]);
     expect(
       listed("all", "refund", { chatMeaningMatches: [row("chat-meaning")] }).slice(0, 2),
     ).toEqual(["# Matches by meaning", "chat-meaning:server:deep"]);

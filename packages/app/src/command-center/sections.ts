@@ -260,6 +260,9 @@ function recentAgentSections(input: CommandCenterSectionsInput): CommandCenterRe
   ].filter((section) => section.results.length > 0);
 }
 
+/** Word matches above the row that asks a model, so weak ones cannot push it out of sight. */
+const CHAT_MATCHES_BEFORE_ACTION = 3;
+
 /**
  * Matched by the hosts, so unscored: word matches come after the workspaces. What a model found
  * leads the list, since the user asked for it. Only while typing.
@@ -280,7 +283,13 @@ function chatHistorySections(input: CommandCenterSectionsInput): CommandCenterRe
       band: PINNED_SECTION_BAND,
       rank: 3,
       title: input.titles.chatHistory,
-      results: action ? [...input.chatMatches, action] : input.chatMatches,
+      results: action
+        ? [
+            ...input.chatMatches.slice(0, CHAT_MATCHES_BEFORE_ACTION),
+            action,
+            ...input.chatMatches.slice(CHAT_MATCHES_BEFORE_ACTION),
+          ]
+        : input.chatMatches,
     },
   ].filter((section) => section.results.length > 0);
 }

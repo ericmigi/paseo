@@ -38,7 +38,7 @@ describe("chatHistoryRows", () => {
   it("lists live and archived chats by rank, and opens an archived one read-only", () => {
     const openArchived = vi.fn();
     const rows = chatHistoryRows({
-      idPrefix: "chat-history",
+      idPrefix: "chat-history:",
       agents: [live],
       fallbackTitle: "New agent",
       openArchived,
@@ -64,7 +64,7 @@ describe("chatHistoryRows", () => {
 
   it("puts the newest first when a host sends no rank", () => {
     const rows = chatHistoryRows({
-      idPrefix: "chat-history",
+      idPrefix: "chat-history:",
       agents: [live, { ...live, id: "agent:host:b", agentId: "b" }],
       fallbackTitle: "New agent",
       openArchived: () => undefined,

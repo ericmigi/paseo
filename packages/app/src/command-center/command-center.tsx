@@ -954,6 +954,17 @@ function useShowAllRows(): CommandCenterSectionsInput["showAll"] {
   );
 }
 
+/** A changed key is a new list: the view goes to its top and selects its first row. */
+function resolveScopeKey(
+  sublist: { id: string } | null,
+  tab: CommandCenterTab,
+  foundByMeaning: boolean,
+): string {
+  if (sublist) return `sublist:${sublist.id}`;
+  // Chats found by meaning land on top, so the view has to return there.
+  return foundByMeaning ? `tab:${tab}:meaning` : `tab:${tab}`;
+}
+
 function useCommandCenterState(
   listMetrics: CommandCenterListMetrics,
   listDirection: CommandCenterListDirection,
@@ -1150,7 +1161,7 @@ function useCommandCenterState(
     noArchivedWorkspacesText: t("shell.commandCenter.noArchivedWorkspaces"),
     noMatchesText: t("shell.commandCenter.noMatches"),
   });
-  const scopeKey = activeSublist ? `sublist:${activeSublist.id}` : `tab:${tab}`;
+  const scopeKey = resolveScopeKey(activeSublist, tab, chatMeaning.rows.length > 0);
   useLayoutEffect(() => {
     interaction.update({
       open,

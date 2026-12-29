@@ -28,7 +28,7 @@ export function chatHistoryRows(input: {
       (left.rank ?? 0) - (right.rank ?? 0) || right.timestamp.localeCompare(left.timestamp),
   );
   return ordered.flatMap<ChatHistoryRow>((match) => {
-    const id = `${input.idPrefix}:${match.serverId}:${match.agentId}`;
+    const id = `${input.idPrefix}${match.serverId}:${match.agentId}`;
     const live = liveById.get(`agent:${match.serverId}:${match.agentId}`);
     if (live) {
       return [

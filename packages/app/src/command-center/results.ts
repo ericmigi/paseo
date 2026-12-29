@@ -516,11 +516,16 @@ export function projectCommandCenterRows(
   return { rows, selectableResults, rowIndexByResultId, offsets };
 }
 
+/** Starts the ID of every chat a model found by meaning. */
+export const CHAT_MEANING_ID_PREFIX = "chat-meaning:";
+
 /**
  * The row the cursor starts on: the first workspace, even when actions or plugin rows rank above
- * it, since opening a workspace is what a search is for. Lists without workspaces start at the top.
+ * it, since opening a workspace is what a search is for. Lists without workspaces start at the
+ * top, and so do chats a model was asked to find: they are what the user is waiting for.
  */
 export function defaultActiveResultId(results: readonly CommandCenterResult[]): string | null {
+  if (results[0]?.id.startsWith(CHAT_MEANING_ID_PREFIX)) return results[0].id;
   return (results.find((result) => result.kind === "workspace") ?? results[0])?.id ?? null;
 }
 

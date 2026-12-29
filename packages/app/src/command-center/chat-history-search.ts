@@ -5,7 +5,7 @@ import { usePanelStore } from "@/stores/panel-store";
 import { useSessionStore } from "@/stores/session-store";
 import { clearCommandCenterFocusRestoreElement } from "@/utils/command-center-focus-restore";
 import { chatHistoryRows, type ChatHistoryMatch, type ChatHistoryRow } from "./chat-history-rows";
-import type { CommandCenterAgentResult } from "./results";
+import { CHAT_MEANING_ID_PREFIX, type CommandCenterAgentResult } from "./results";
 import type { CommandCenterTab } from "./tabs";
 
 /** Typing pauses this long before the hosts are asked; each search scans every chat. */
@@ -126,7 +126,7 @@ export function useChatHistoryMatches(input: ChatSearchInput): ChatHistoryRow[] 
   return useMemo(() => {
     if (query === null || result.query !== query) return [];
     return chatHistoryRows({
-      idPrefix: "chat-history",
+      idPrefix: "chat-history:",
       matches: result.matches,
       agents,
       fallbackTitle,
@@ -196,7 +196,7 @@ export function useChatMeaningSearch(input: ChatSearchInput): ChatMeaningSearch 
     () =>
       result && result.query === query
         ? chatHistoryRows({
-            idPrefix: "chat-meaning",
+            idPrefix: CHAT_MEANING_ID_PREFIX,
             matches: result.matches,
             agents,
             fallbackTitle,

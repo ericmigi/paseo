@@ -302,6 +302,8 @@ describe("Command Center result projection", () => {
     const first = workspace("workspace:first");
     expect(defaultActiveResultId([actionRow, first, workspace("workspace:second")])).toBe(first.id);
     expect(defaultActiveResultId([actionRow])).toBe(actionRow.id);
+    const found = { ...actionRow, id: "chat-meaning:server:a" };
+    expect(defaultActiveResultId([found, first])).toBe(found.id);
     expect(preserveActiveResultId("missing", [actionRow, first])).toBe(first.id);
   });
 
